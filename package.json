@@ -1,5 +1,5 @@
 {
-  "name": "stratum-rs-overlay-demo-app",
+  "name": "the-overlay",
   "private": true,
   "version": "0.0.0",
   "main": "main/index.js",
@@ -8,6 +8,11 @@
     "electron": "electron main/index.js",
     "start": "concurrently -k \"npm run dev\" \"wait-on tcp:3000 && npm run electron\"",
     "build": "vite build",
+    "build:main:package": "node scripts/build-main-package.mjs",
+    "build:main:runtime-package": "node scripts/build-main-runtime-package.mjs",
+    "build:main:packages": "npm run build:main:package && npm run build:main:runtime-package",
+    "pack:main:package": "npm run build:main:package && npm pack ./release/npm/main-package",
+    "pack:main:runtime-package": "npm run build:main:runtime-package && npm pack ./release/npm/main-runtime-package",
     "pack:win": "npm run build && electron-builder --win --dir",
     "build:win": "npm run build && electron-builder --win nsis portable"
   },

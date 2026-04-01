@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const zlib = require('zlib');
 
 const Mode = Object.freeze({
   Exact: 'exact',
@@ -17,6 +18,10 @@ const TRACKER_CACHE_PATH = path.join(os.tmpdir(), `stratum-overlay-tracker-${pro
 const TRACKER_RESTART_DELAY_MS = 500;
 const FOCUS_COMMAND_TIMEOUT_MS = 5000;
 const POWERSHELL_EXE = resolvePowerShellExecutable();
+const EMBEDDED_TRACKER_SOURCE_GZIP_BASE64 =
+  typeof __STRATUM_EMBEDDED_TRACKER_SOURCE_GZIP_BASE64__ === 'string'
+    ? __STRATUM_EMBEDDED_TRACKER_SOURCE_GZIP_BASE64__
+    : '';
 
 let overlayHwnd = 0;
 let overlayPid = 0;
@@ -115,13 +120,25 @@ function clearTrackerRestartTimer() {
 }
 
 function ensureTrackerScript() {
-  const source = fs.readFileSync(TRACKER_SOURCE_PATH, 'utf8');
+  const source = readTrackerSource();
   if (trackerSourceCache !== source || !fs.existsSync(TRACKER_CACHE_PATH)) {
     fs.writeFileSync(TRACKER_CACHE_PATH, source, 'utf8');
     trackerSourceCache = source;
   }
 
   return TRACKER_CACHE_PATH;
+}
+
+function readTrackerSource() {
+  if (EMBEDDED_TRACKER_SOURCE_GZIP_BASE64) {
+    try {
+      return zlib.gunzipSync(Buffer.from(EMBEDDED_TRACKER_SOURCE_GZIP_BASE64, 'base64')).toString('utf8');
+    } catch (error) {
+      debugLog('Failed to decode embedded tracker source, falling back to file read', error);
+    }
+  }
+
+  return fs.readFileSync(TRACKER_SOURCE_PATH, 'utf8');
 }
 
 function resetTrackerRuntime() {

@@ -3,6 +3,7 @@ import Draggable from 'react-draggable';
 
 const INTERACTION_GRACE_MS = 400;
 const DEBUG_LOG_THROTTLE_MS = 120;
+const BLUR_INTENT_TTL_MS = 250;
 
 const initialDebugState = {
   nativeEventType: '-',
@@ -31,7 +32,9 @@ const GameOverlay = () => {
   const isTransientControlRef = useRef(false);
   const suppressBlurRef = useRef(false);
   const dragNeedsFocusRestoreRef = useRef(false);
+  const transientNeedsFocusRestoreRef = useRef(false);
   const pointerInsideOverlayRef = useRef(false);
+  const blurIntentRef = useRef({ type: 'none', at: 0 });
   const ignoreStateRef = useRef(true);
   const inputModeRef = useRef(false);
   const interactionGraceUntilRef = useRef(0);
@@ -91,6 +94,57 @@ const GameOverlay = () => {
 
   const armInteractionGrace = () => {
     interactionGraceUntilRef.current = Date.now() + INTERACTION_GRACE_MS;
+  };
+
+  const setBlurIntent = (type) => {
+    blurIntentRef.current = {
+      type,
+      at: Date.now(),
+    };
+  };
+
+  const clearBlurIntent = () => {
+    blurIntentRef.current = {
+      type: 'none',
+      at: 0,
+    };
+  };
+
+  const getBlurIntent = () => {
+    const { type, at } = blurIntentRef.current;
+    if (!type || type === 'none') {
+      return 'none';
+    }
+
+    if (Date.now() - at > BLUR_INTENT_TTL_MS) {
+      return 'none';
+    }
+
+    return type;
+  };
+
+  const classifyOverlayPointerTarget = (target) => {
+    if (!(target instanceof Element)) {
+      return 'none';
+    }
+
+    if (target === inputRef.current) {
+      return 'input';
+    }
+
+    if (target.closest('[data-overlay-control="transient"]')) {
+      return 'transient';
+    }
+
+    if (target.closest('.drag-handle') || target.closest('.drag-handle-2')) {
+      return 'drag';
+    }
+
+    if (rootRef.current?.contains(target)) {
+      return 'overlay';
+    }
+
+    return 'none';
   };
 
   const emitDebugLog = (channel, payload) => {
@@ -514,21 +568,28 @@ const GameOverlay = () => {
   const beginTransientControlInteraction = async () => {
     isTransientControlRef.current = true;
     pointerInsideOverlayRef.current = true;
+    transientNeedsFocusRestoreRef.current = inputModeRef.current || isFocusedRef.current;
+    if (inputRef.current && document.activeElement === inputRef.current) {
+      inputRef.current.blur();
+    }
     armInteractionGrace();
     syncDebugFlags();
-    await setOverlayInputMode(true, 'transient-begin');
     await setOverlayIgnore(false, 'transient-begin');
   };
 
   const endTransientControlInteraction = async () => {
     if (!isTransientControlRef.current) return;
+    const shouldRestoreFocus = transientNeedsFocusRestoreRef.current;
+    transientNeedsFocusRestoreRef.current = false;
     isTransientControlRef.current = false;
     syncDebugFlags();
 
     if (window.overlayAPI) {
       await setOverlayInputMode(false, 'transient-end');
-      await setOverlayIgnore(true, 'transient-end');
-      void window.overlayAPI.focusLastTarget();
+      await setOverlayIgnore(!pointerInsideOverlayRef.current, 'transient-end');
+      if (shouldRestoreFocus) {
+        void window.overlayAPI.focusLastTarget();
+      }
     }
   };
 
@@ -561,6 +622,11 @@ const GameOverlay = () => {
     setTodos((prev) => prev.map((todo) => (
       todo.id === id ? { ...todo, done: !todo.done } : todo
     )));
+  };
+
+  const handleTransientTodoToggle = (id) => {
+    toggleTodo(id);
+    void endTransientControlInteraction();
   };
 
   const handleOverlayMouseDown = (event) => {
@@ -632,6 +698,12 @@ const GameOverlay = () => {
       ref={rootRef}
       className="overlay-component"
       style={{ position: 'fixed', inset: 0, pointerEvents: 'auto' }}
+      onPointerDownCapture={(event) => {
+        const blurIntent = classifyOverlayPointerTarget(event.target);
+        if (blurIntent !== 'none') {
+          setBlurIntent(blurIntent);
+        }
+      }}
       onMouseDown={handleOverlayMouseDown}
       onPointerMove={handleOverlayPointerMove}
       onPointerLeave={handleOverlayPointerLeave}
@@ -730,6 +802,7 @@ const GameOverlay = () => {
                 await setOverlayIgnore(false, 'input-mousedown');
               }}
               onFocus={async () => {
+                clearBlurIntent();
                 setIsFocused(true);
                 isFocusedRef.current = true;
                 pointerInsideOverlayRef.current = true;
@@ -740,14 +813,25 @@ const GameOverlay = () => {
               onBlur={async () => {
                 if (suppressBlurRef.current) {
                   suppressBlurRef.current = false;
+                  clearBlurIntent();
                   return;
                 }
+
+                const blurIntent = getBlurIntent();
+                clearBlurIntent();
 
                 setIsFocused(false);
                 isFocusedRef.current = false;
                 syncDebugFlags();
 
-                if (isTransientControlRef.current) {
+                if (blurIntent === 'transient' || isTransientControlRef.current) {
+                  return;
+                }
+
+                if (blurIntent === 'drag' || blurIntent === 'overlay') {
+                  pointerInsideOverlayRef.current = true;
+                  await setOverlayInputMode(false, `input-blur:${blurIntent}`);
+                  await setOverlayIgnore(false, `input-blur:${blurIntent}`);
                   return;
                 }
 
@@ -810,29 +894,53 @@ const GameOverlay = () => {
               </div>
             )}
             {todos.map((todo) => (
-              <label
+              <div
                 key={todo.id}
+                role="checkbox"
+                aria-checked={todo.done}
                 data-overlay-control="transient"
-                onPointerDown={() => {
+                onPointerDown={(event) => {
+                  if (event.button !== 0) return;
                   void beginTransientControlInteraction();
                 }}
-                style={{ display: 'flex', gap: 8, marginBottom: 6, alignItems: 'center' }}
+                onClick={() => {
+                  handleTransientTodoToggle(todo.id);
+                }}
+                onPointerCancel={() => {
+                  void endTransientControlInteraction();
+                }}
+                style={{
+                  display: 'flex',
+                  gap: 8,
+                  marginBottom: 6,
+                  alignItems: 'center',
+                  cursor: 'pointer',
+                  userSelect: 'none',
+                }}
               >
-                <input
-                  type="checkbox"
-                  checked={todo.done}
-                  onChange={() => {
-                    toggleTodo(todo.id);
-                    void endTransientControlInteraction();
+                <div
+                  aria-hidden="true"
+                  style={{
+                    width: 16,
+                    height: 16,
+                    borderRadius: 4,
+                    border: `1px solid ${todo.done ? '#ff7a7a' : '#888'}`,
+                    background: todo.done ? 'rgba(255, 92, 92, 0.22)' : 'rgba(255,255,255,0.06)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#fff',
+                    fontSize: 11,
+                    lineHeight: 1,
+                    flex: '0 0 auto',
                   }}
-                  onBlur={() => {
-                    void endTransientControlInteraction();
-                  }}
-                />
+                >
+                  {todo.done ? '✓' : ''}
+                </div>
                 <span style={{ opacity: todo.done ? 0.6 : 1, textDecoration: todo.done ? 'line-through' : 'none' }}>
                   {todo.text}
                 </span>
-              </label>
+              </div>
             ))}
           </div>
         </Draggable>
