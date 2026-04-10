@@ -14,7 +14,9 @@
     "pack:main:package": "npm run build:main:package && npm pack ./release/npm/main-package",
     "pack:main:runtime-package": "npm run build:main:runtime-package && npm pack ./release/npm/main-runtime-package",
     "pack:win": "npm run build && electron-builder --win --dir",
-    "build:win": "npm run build && electron-builder --win nsis portable"
+    "build:win": "npm run build && electron-builder --win nsis portable",
+    "build:ch-overlay": "node scripts/ensure-cargo.mjs && cd native/ch-overlay-node && npx --yes @napi-rs/cli@2.18.4 build --platform --release",
+    "build:native": "npm run build:ch-overlay"
   },
   "dependencies": {
     "dotenv": "^17.2.3",
@@ -29,7 +31,8 @@
     "electron": "^28.0.0",
     "electron-builder": "^24.9.0",
     "vite": "^5.0.0",
-    "wait-on": "^9.0.3"
+    "wait-on": "^9.0.3",
+    "@napi-rs/cli": "2.18.4"
   },
   "build": {
     "appId": "com.stratumrs.overlay.demo",
@@ -40,6 +43,8 @@
     "files": [
       "dist/**/*",
       "main/**/*",
+      "native/ch-overlay-node/index.js",
+      "native/ch-overlay-node/*.node",
       "package.json"
     ],
     "win": {

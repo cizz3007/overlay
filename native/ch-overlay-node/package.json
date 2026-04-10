@@ -1,0 +1,12 @@
+{
+  "name": "ch-overlay-node",
+  "version": "0.1.0",
+  "private": true,
+  "description": "N-API bindings for ch-overlay",
+  "main": "index.js",
+  "napi": {
+    "binaryName": "ch_overlay_node",
+    "targets": ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]
+  },
+  "license": "MIT"
+}

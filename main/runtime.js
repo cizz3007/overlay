@@ -54,7 +54,6 @@ function createOverlayRuntime(userOptions = {}) {
   const runtimeId = `overlay-runtime-${++runtimeCounter}`;
   const options = {
     envPath: userOptions.envPath,
-    licenseKey: userOptions.licenseKey,
     targets: Array.isArray(userOptions.targets) ? userOptions.targets : [],
     renderer: resolveRendererOptions(userOptions.renderer),
     interactionGraceMs: userOptions.interactionGraceMs ?? DEFAULT_INTERACTION_GRACE_MS,
@@ -62,7 +61,8 @@ function createOverlayRuntime(userOptions = {}) {
     controlWindowOptions: userOptions.controlWindowOptions ?? {},
     overlayWindowOptions: userOptions.overlayWindowOptions ?? {},
     quitOnAllWindowsClosed: userOptions.quitOnAllWindowsClosed !== false,
-    logLicenseStatus: userOptions.logLicenseStatus !== false,
+    logNativeStatus:
+      userOptions.logNativeStatus !== false && userOptions.logLicenseStatus !== false,
   };
 
   const preloadPath = resolvePreloadPath();
@@ -76,6 +76,7 @@ function createOverlayRuntime(userOptions = {}) {
     overlayMouseIgnored: true,
     interactionGraceUntil: 0,
     startPromise: null,
+    trackingEnabled: false,
   };
 
   function armInteractionGrace() {
@@ -272,7 +273,7 @@ function createOverlayRuntime(userOptions = {}) {
       try {
         stratumOverlay.setOverlayHwnd(getWindowHandleNumber(state.overlayWindow));
       } catch (error) {
-        console.warn('[STRATUM-RS] Failed to set overlay HWND:', error);
+        console.warn('[CH-OVERLAY] Failed to set overlay HWND:', error);
       }
     }
 
@@ -301,12 +302,24 @@ function createOverlayRuntime(userOptions = {}) {
       return;
     }
 
+    if (!state.trackingEnabled) {
+      console.warn(
+        '[CH-OVERLAY] Tracking skipped: need Windows and built native module (npm run build:ch-overlay).',
+      );
+      return;
+    }
+
     const startTrackingOnce = () => {
       if (state.trackingStarted) return true;
       if (!syncOverlayPid()) return false;
-      state.trackingStarted = true;
-      stratumOverlay.startTracking(options.targets, handleTrackingEvent);
-      return true;
+      try {
+        stratumOverlay.startTracking(options.targets, handleTrackingEvent);
+        state.trackingStarted = true;
+        return true;
+      } catch (error) {
+        console.error('[CH-OVERLAY] startTracking failed:', error);
+        return false;
+      }
     };
 
     if (!startTrackingOnce()) {
@@ -326,14 +339,12 @@ function createOverlayRuntime(userOptions = {}) {
     state.startPromise = app.whenReady().then(() => {
       loadEnvFile(options.envPath);
 
-      const licenseKey = options.licenseKey ?? process.env.STRATUM_LICENSE_KEY ?? '';
-      const isLicensed = licenseKey
-        ? stratumOverlay.init(licenseKey)
-        : false;
+      const trackingReady = stratumOverlay.init();
+      state.trackingEnabled = trackingReady;
 
-      if (options.logLicenseStatus) {
-        const status = licenseKey ? (isLicensed ? '✅' : '❌') : 'missing';
-        console.log(`[STRATUM-RS] License verified: ${status}`);
+      if (options.logNativeStatus) {
+        const status = trackingReady ? '✅' : '❌';
+        console.log(`[CH-OVERLAY] ch-overlay-node: ${status}`);
       }
 
       registerIpcHandlers();
@@ -347,7 +358,7 @@ function createOverlayRuntime(userOptions = {}) {
       return {
         controlWindow: state.controlWindow,
         overlayWindow: state.overlayWindow,
-        isLicensed,
+        trackingReady,
         preloadPath,
       };
     });

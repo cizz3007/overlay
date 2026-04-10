@@ -1,0 +1,22 @@
+[package]
+name = "ch-overlay"
+version = "0.1.0"
+edition = "2021"
+description = "Process/window detection for in-game overlays (Win32 WinEvent hooks, no memory injection)"
+license = "MIT"
+
+[lib]
+name = "ch_overlay"
+path = "src/lib.rs"
+
+[dependencies]
+thiserror = "1.0"
+parking_lot = "0.12"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+  "Win32_Foundation",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Accessibility",
+  "Win32_Graphics_Dwm",
+] }

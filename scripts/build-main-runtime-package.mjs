@@ -1,21 +1,17 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(scriptDir, '..');
 const rootPackagePath = path.join(projectRoot, 'package.json');
-const trackerSourcePath = path.join(projectRoot, 'main', 'stratum-overlay-tracker.ps1');
 const runtimeEntryPoint = path.join(projectRoot, 'main', 'runtime.js');
 const preloadEntryPoint = path.join(projectRoot, 'main', 'preload.js');
 
 const rootPackage = JSON.parse(await readFile(rootPackagePath, 'utf8'));
 const packageName = `${rootPackage.name || 'overlay'}-main`;
 const outDir = path.join(projectRoot, 'release', 'npm', 'main-runtime-package');
-const trackerSource = await readFile(trackerSourcePath, 'utf8');
-const embeddedTrackerSource = gzipSync(Buffer.from(trackerSource, 'utf8')).toString('base64');
 
 await rm(outDir, { recursive: true, force: true });
 await mkdir(outDir, { recursive: true });
@@ -32,9 +28,6 @@ await build({
   sourcemap: false,
   charset: 'ascii',
   external: ['electron'],
-  define: {
-    __STRATUM_EMBEDDED_TRACKER_SOURCE_GZIP_BASE64__: JSON.stringify(embeddedTrackerSource),
-  },
 });
 
 await build({
@@ -54,7 +47,7 @@ await build({
 const publishPackage = {
   name: packageName,
   version: rootPackage.version || '0.0.0',
-  description: 'Bundled Electron main-process runtime for the overlay system.',
+  description: 'Bundled Electron main-process runtime for the ch-overlay system.',
   main: './index.cjs',
   type: 'commonjs',
   exports: {
@@ -78,14 +71,14 @@ const publishPackage = {
     'overlay',
     'windows',
     'main-process',
-    'stratum',
+    'ch-overlay',
   ],
   license: 'UNLICENSED',
 };
 
 const readme = `# ${packageName}
 
-Bundled/minified Electron main-process runtime for the overlay system.
+Bundled/minified Electron main-process runtime for the ch-overlay system.
 
 ## Install
 
@@ -100,7 +93,6 @@ const path = require('path');
 const { startOverlayRuntime } = require('${packageName}');
 
 startOverlayRuntime({
-  licenseKey: process.env.STRATUM_LICENSE_KEY,
   renderer: {
     devServerUrl: 'http://localhost:3000',
     distIndexPath: path.join(__dirname, 'dist', 'index.html'),
@@ -116,8 +108,7 @@ startOverlayRuntime({
 ## Notes
 
 - The package uses its own bundled \`preload.cjs\` internally.
-- The tracking PowerShell source is compressed and restored at runtime.
-- This reduces casual inspection, but it does not make reverse engineering impossible.
+- Window tracking requires \`ch-overlay-node\` native binaries next to your app (build with \`npm run build:ch-overlay\` in the source repo).
 `;
 
 await writeFile(path.join(outDir, 'package.json'), `${JSON.stringify(publishPackage, null, 2)}\n`, 'utf8');

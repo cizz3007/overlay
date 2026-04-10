@@ -2,3 +2,9 @@ node_modules/
 release/
 dist/
 *.tgz
+npm
+scripts/.stratum-license-issuer.pem
+native/ch-overlay/target/
+native/ch-overlay-node/target/
+native/ch-overlay-node/*.node
+native/target/

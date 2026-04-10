@@ -1,5 +1,7 @@
 # Stratum Native Reconstruction
 
+**Current tree:** tracking is implemented by `native/ch-overlay` / `ch-overlay-node`, not the npm `stratum-rs-overlay` package. This document remains a historical reconstruction of the original vendor binary.
+
 This document reconstructs the behavior of `stratum-rs-overlay` from:
 
 - the shipped JS/TS wrapper
@@ -276,12 +278,7 @@ Likely sufficient event model:
 
 ## Live Verification
 
-The replacement layer was validated against a controlled WinForms test window driven from PowerShell.
-
-Verification harness files:
-
-- `main/verify-stratum-compat.js`
-- `main/drive-notepad.ps1`
+The replacement layer was validated against a controlled WinForms test window (manual / PowerShell-driven scenarios).
 
 Observed event sequence from the compatibility layer:
 

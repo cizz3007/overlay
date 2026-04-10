@@ -1,0 +1,17 @@
+[package]
+name = "ch-overlay-node"
+version = "0.1.0"
+edition = "2021"
+description = "Node-API bindings for ch-overlay (Electron)"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+ch-overlay = { path = "../ch-overlay" }
+napi = { version = "2.16", default-features = false, features = ["napi4"] }
+napi-derive = "2.16"
+parking_lot = "0.12"
+
+[build-dependencies]
+napi-build = "2.3"

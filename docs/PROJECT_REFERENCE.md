@@ -21,7 +21,7 @@ Tracking starts automatically when the app becomes ready, and the dashboard wind
 | Bundler/dev server | Vite 5 | Renderer root is `renderer/`, dev port is `3000` |
 | Router | `react-router-dom` 6 | Uses `HashRouter` so Electron can load `#/main` and `#/overlay` |
 | Drag UI | `react-draggable` | Two draggable overlay panels |
-| Native overlay bridge | `main/stratum-overlay-compat.js` + `main/stratum-overlay-tracker.ps1` | Local compatibility layer that reconstructs the original Windows behavior |
+| Native overlay bridge | `main/stratum-overlay-compat.js` + `native/ch-overlay-node` (N-API) | Windows window tracking via WinEvent; compat layer loads the built `.node` binary |
 
 ## 3. Directory Map
 
@@ -116,7 +116,7 @@ With the current folder structure, this resolves to the repository root:
 
 - project `.env`: `C:\Users\cizz3\Downloads\examples2\.env`
 
-Also, the actual Stratum license is currently hardcoded in source and not read from `.env`.
+The main process does not perform license or API-key checks; it only loads `ch-overlay-node` on Windows when present.
 
 ### 5.3 `createOverlayWindow()`
 
@@ -442,7 +442,7 @@ flowchart LR
 What the app does today:
 
 1. Launches a normal dashboard window and a hidden overlay window
-2. Initializes the Stratum license
+2. Initializes `ch-overlay-node` via `stratum-overlay-compat` (Windows only)
 3. Starts tracking a hardcoded list of target windows
 4. When a target is focused or moved, resizes the overlay to match it
 5. Lets the overlay stay click-through until the cursor reaches a marked UI zone
@@ -455,13 +455,11 @@ These are important for future work.
 
 ### 10.1 `.env` loading is now root-relative
 
-The main process now loads `.env` from the repository root.
-Environment loading works with the current folder layout, but the Stratum license still does not come from `.env`.
+The main process now loads `.env` from the repository root (for other settings you may add later).
 
-### 10.2 Hardcoded license key
+### 10.2 Native module on Windows
 
-The Stratum license string is committed directly in `main/index.js`.
-For production, it should move to environment configuration or a secure license delivery flow.
+Tracking needs a built `ch-overlay-node` binary (`npm run build:ch-overlay`). Without it, the app still runs but window tracking stays disabled.
 
 ### 10.3 Dashboard is not wired
 
@@ -519,7 +517,7 @@ Production packaging would usually add:
 
 If this project is expanded, the cleanest next steps are:
 
-1. move target list, license handling, and startup options into configuration
+1. move target list and startup options into configuration
 2. give the dashboard real controls through IPC
 3. formalize event types in a shared constants/types module
 4. extract overlay hit-test and focus logic into reusable hooks
