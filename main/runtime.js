@@ -2,13 +2,13 @@ const { app, BrowserWindow, screen, ipcMain } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
-const stratumOverlay = require('./stratum-overlay-compat');
+const stratumOverlay = require('./ch-overlay-bridge');
 
 const DEFAULT_DEV_SERVER_URL = 'http://localhost:3000';
 const DEFAULT_CONTROL_ROUTE = 'main';
 const DEFAULT_OVERLAY_ROUTE = 'overlay';
 const DEFAULT_INTERACTION_GRACE_MS = 400;
-const DEFAULT_CONTROL_WINDOW_TITLE = 'Stratum Dashboard';
+const DEFAULT_CONTROL_WINDOW_TITLE = '마비노기 모바일 오버레이';
 
 let activeRuntime = null;
 let runtimeCounter = 0;

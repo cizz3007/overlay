@@ -156,13 +156,29 @@ function normalizeOverlayEvent(payload) {
     return null;
   }
 
+  const targetName = typeof payload.targetName === 'string' ? payload.targetName : '';
+  const x = normalizeInteger(payload.x);
+  const y = normalizeInteger(payload.y);
+  const width = normalizeInteger(payload.width);
+  const height = normalizeInteger(payload.height);
+
+  if (
+    payload.targetName === targetName &&
+    payload.x === x &&
+    payload.y === y &&
+    payload.width === width &&
+    payload.height === height
+  ) {
+    return payload;
+  }
+
   return {
     eventType: payload.eventType,
-    targetName: typeof payload.targetName === 'string' ? payload.targetName : '',
-    x: normalizeInteger(payload.x),
-    y: normalizeInteger(payload.y),
-    width: normalizeInteger(payload.width),
-    height: normalizeInteger(payload.height),
+    targetName,
+    x,
+    y,
+    width,
+    height,
   };
 }
 
