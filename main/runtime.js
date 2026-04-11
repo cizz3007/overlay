@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 
 const stratumOverlay = require('./ch-overlay-bridge');
+const dxgiColor = require('./dxgi-color-bridge');
 
 const DEFAULT_DEV_SERVER_URL = 'http://localhost:3000';
 const DEFAULT_CONTROL_ROUTE = 'main';
@@ -43,6 +44,15 @@ function resolveRendererOptions(renderer = {}) {
   };
 }
 
+function normalizeInteger(value, fallback = 0) {
+  const numericValue = Number(value);
+  if (!Number.isFinite(numericValue)) {
+    return fallback;
+  }
+
+  return Math.trunc(numericValue);
+}
+
 function getWindowHandleNumber(window) {
   const hwndBuffer = window.getNativeWindowHandle();
   return process.arch === 'x64'
@@ -77,6 +87,7 @@ function createOverlayRuntime(userOptions = {}) {
     interactionGraceUntil: 0,
     startPromise: null,
     trackingEnabled: false,
+    dxgiColorEnabled: false,
   };
 
   function armInteractionGrace() {
@@ -89,6 +100,61 @@ function createOverlayRuntime(userOptions = {}) {
     }
 
     return window.loadURL(`${options.renderer.devServerUrl}/#/${route}`);
+  }
+
+  function getSenderWindow(sender) {
+    return BrowserWindow.fromWebContents(sender) || state.controlWindow || state.overlayWindow;
+  }
+
+  function resolveClientPointToScreen(sender, point = {}) {
+    const hostWindow = getSenderWindow(sender);
+    if (!hostWindow || hostWindow.isDestroyed()) {
+      throw new Error('No BrowserWindow available for client point conversion.');
+    }
+
+    const contentBounds = hostWindow.getContentBounds();
+    const clientX = Number(point.x);
+    const clientY = Number(point.y);
+    if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
+      throw new TypeError('client point must contain finite x/y values');
+    }
+
+    return screen.dipToScreenPoint({
+      x: contentBounds.x + clientX,
+      y: contentBounds.y + clientY,
+    });
+  }
+
+  function resolveClientRegionToScreen(sender, region = {}) {
+    const hostWindow = getSenderWindow(sender);
+    if (!hostWindow || hostWindow.isDestroyed()) {
+      throw new Error('No BrowserWindow available for client region conversion.');
+    }
+
+    const contentBounds = hostWindow.getContentBounds();
+    const x = Number(region.x);
+    const y = Number(region.y);
+    const width = Number(region.width);
+    const height = Number(region.height);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(width) || !Number.isFinite(height)) {
+      throw new TypeError('client region must contain finite x/y/width/height values');
+    }
+
+    const topLeft = screen.dipToScreenPoint({
+      x: contentBounds.x + x,
+      y: contentBounds.y + y,
+    });
+    const bottomRight = screen.dipToScreenPoint({
+      x: contentBounds.x + x + width,
+      y: contentBounds.y + y + height,
+    });
+
+    return {
+      x: normalizeInteger(topLeft.x),
+      y: normalizeInteger(topLeft.y),
+      width: Math.max(1, normalizeInteger(bottomRight.x) - normalizeInteger(topLeft.x)),
+      height: Math.max(1, normalizeInteger(bottomRight.y) - normalizeInteger(topLeft.y)),
+    };
   }
 
   function syncOverlayPid() {
@@ -206,6 +272,68 @@ function createOverlayRuntime(userOptions = {}) {
 
     ipcMain.handle('overlay:focus-last-target', () => {
       return stratumOverlay.focusLastTarget();
+    });
+
+    ipcMain.handle('dxgi-color:is-ready', () => {
+      return state.dxgiColorEnabled;
+    });
+
+    ipcMain.handle('dxgi-color:list-displays', () => {
+      return dxgiColor.listDisplays();
+    });
+
+    ipcMain.handle('dxgi-color:sample-client-point', (event, point) => {
+      const screenPoint = resolveClientPointToScreen(event.sender, point);
+      return {
+        screenPoint,
+        color: dxgiColor.samplePoint(screenPoint),
+      };
+    });
+
+    ipcMain.handle('dxgi-color:sample-point', (_event, point) => {
+      return dxgiColor.samplePoint(point);
+    });
+
+    ipcMain.handle('dxgi-color:sample-client-average-color', (event, region) => {
+      const screenRegion = resolveClientRegionToScreen(event.sender, region);
+      return {
+        screenRegion,
+        color: dxgiColor.sampleAverageColor(screenRegion),
+      };
+    });
+
+    ipcMain.handle('dxgi-color:sample-average-color', (_event, region) => {
+      return dxgiColor.sampleAverageColor(region);
+    });
+
+    ipcMain.handle('dxgi-color:capture-client-region-raw', (event, region = {}) => {
+      const screenRegion = resolveClientRegionToScreen(event.sender, region);
+      return {
+        clientRegion: {
+          x: normalizeInteger(region.x),
+          y: normalizeInteger(region.y),
+          width: Math.max(1, normalizeInteger(region.width)),
+          height: Math.max(1, normalizeInteger(region.height)),
+        },
+        screenRegion,
+        capture: dxgiColor.captureRegionRaw(screenRegion),
+      };
+    });
+
+    ipcMain.handle('dxgi-color:capture-region-raw', (_event, region) => {
+      return dxgiColor.captureRegionRaw(region);
+    });
+
+    ipcMain.handle('window:set-content-size', (event, size = {}) => {
+      const hostWindow = getSenderWindow(event.sender);
+      if (!hostWindow || hostWindow.isDestroyed()) {
+        throw new Error('No BrowserWindow available to resize.');
+      }
+
+      const width = Math.max(100, normalizeInteger(size.width, hostWindow.getContentBounds().width));
+      const height = Math.max(100, normalizeInteger(size.height, hostWindow.getContentBounds().height));
+      hostWindow.setContentSize(width, height);
+      return hostWindow.getContentBounds();
     });
 
     ipcMain.on('overlay:debug-log', (_event, payload) => {
@@ -340,11 +468,15 @@ function createOverlayRuntime(userOptions = {}) {
       loadEnvFile(options.envPath);
 
       const trackingReady = stratumOverlay.init();
+      const dxgiColorReady = dxgiColor.init();
       state.trackingEnabled = trackingReady;
+      state.dxgiColorEnabled = dxgiColorReady;
 
       if (options.logNativeStatus) {
         const status = trackingReady ? '✅' : '❌';
         console.log(`[CH-OVERLAY] ch-overlay-node: ${status}`);
+        const dxgiStatus = dxgiColorReady ? '✅' : '❌';
+        console.log(`[DXGI-COLOR] dxgi-color-node: ${dxgiStatus}`);
       }
 
       registerIpcHandlers();
@@ -359,6 +491,7 @@ function createOverlayRuntime(userOptions = {}) {
         controlWindow: state.controlWindow,
         overlayWindow: state.overlayWindow,
         trackingReady,
+        dxgiColorReady,
         preloadPath,
       };
     });

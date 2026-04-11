@@ -1,0 +1,12 @@
+{
+  "name": "dxgi-color-node",
+  "version": "0.1.0",
+  "private": true,
+  "description": "N-API bindings for DXGI desktop color sampling",
+  "main": "index.js",
+  "napi": {
+    "binaryName": "dxgi_color_node",
+    "targets": ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]
+  },
+  "license": "MIT"
+}

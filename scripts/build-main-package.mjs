@@ -6,7 +6,7 @@ import { build } from 'esbuild';
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(scriptDir, '..');
 const rootPackagePath = path.join(projectRoot, 'package.json');
-const entryPoint = path.join(projectRoot, 'main', 'stratum-overlay-compat.js');
+const entryPoint = path.join(projectRoot, 'main', 'ch-overlay-bridge.js');
 
 const rootPackage = JSON.parse(await readFile(rootPackagePath, 'utf8'));
 const packageName = `${rootPackage.name || 'overlay'}-compat`;

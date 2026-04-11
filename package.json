@@ -16,7 +16,8 @@
     "pack:win": "npm run build && electron-builder --win --dir",
     "build:win": "npm run build && electron-builder --win nsis portable",
     "build:ch-overlay": "node scripts/ensure-cargo.mjs && cd native/ch-overlay-node && npx --yes @napi-rs/cli@2.18.4 build --platform --release",
-    "build:native": "npm run build:ch-overlay"
+    "build:dxgi-color": "node scripts/ensure-cargo.mjs && cd native/dxgi-color-node && npx --yes @napi-rs/cli@2.18.4 build --platform --release",
+    "build:native": "npm run build:ch-overlay && npm run build:dxgi-color"
   },
   "dependencies": {
     "dotenv": "^17.2.3",
@@ -45,6 +46,8 @@
       "main/**/*",
       "native/ch-overlay-node/index.js",
       "native/ch-overlay-node/*.node",
+      "native/dxgi-color-node/index.js",
+      "native/dxgi-color-node/*.node",
       "package.json"
     ],
     "win": {

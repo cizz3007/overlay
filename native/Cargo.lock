@@ -63,6 +63,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dxgi-color-node"
+version = "0.1.0"
+dependencies = [
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "parking_lot",
+ "windows",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.184"
 source = "registry+https://github.com/rust-lang/crates.io-index"
