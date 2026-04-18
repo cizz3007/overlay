@@ -513,7 +513,7 @@ function createOverlayRuntime(userOptions = {}) {
   };
 }
 
-function startOverlayRuntime(options) {
+function processTracking(options) {
   return createOverlayRuntime(options).start();
 }
 
@@ -521,5 +521,5 @@ module.exports = {
   DEFAULT_INTERACTION_GRACE_MS,
   createOverlayRuntime,
   resolvePreloadPath,
-  startOverlayRuntime,
+  processTracking,
 };
