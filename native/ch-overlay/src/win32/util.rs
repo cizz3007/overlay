@@ -1,6 +1,31 @@
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
+use windows::Win32::UI::HiDpi::{
+  SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
+
+pub struct ThreadDpiAwarenessScope {
+  previous: DPI_AWARENESS_CONTEXT,
+}
+
+impl ThreadDpiAwarenessScope {
+  pub fn per_monitor_v2() -> Self {
+    let previous =
+      unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    Self { previous }
+  }
+}
+
+impl Drop for ThreadDpiAwarenessScope {
+  fn drop(&mut self) {
+    if !self.previous.is_invalid() {
+      unsafe {
+        let _ = SetThreadDpiAwarenessContext(self.previous);
+      }
+    }
+  }
+}
 
 pub fn hwnd_to_isize(hwnd: HWND) -> isize {
   hwnd.0 as isize

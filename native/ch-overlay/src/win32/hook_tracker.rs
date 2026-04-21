@@ -12,6 +12,7 @@ use super::engine::{
     clear_active, focus_last_target as fg_focus, new_last_target_store, resolve_foreground,
     update_active_layout, update_cursor_sample, ActiveState,
 };
+use super::util::ThreadDpiAwarenessScope;
 use crate::config::TargetRule;
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
@@ -225,6 +226,7 @@ impl WindowsTracker {
         let handle = thread::Builder::new()
             .name("ch-overlay-hook".into())
             .spawn(move || {
+                let _dpi_scope = ThreadDpiAwarenessScope::per_monitor_v2();
                 let hooks = match install_hooks() {
                     Ok(h) => h,
                     Err(e) => {

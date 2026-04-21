@@ -171,22 +171,72 @@ function createOverlayRuntime(userOptions = {}) {
     return true;
   }
 
-  function toDIPRect(event) {
-    const p1 = screen.screenToDipPoint({ x: event.x, y: event.y });
-    const p2 = screen.screenToDipPoint({ x: event.x + event.width, y: event.y + event.height });
-    const width = Math.round(p2.x - p1.x);
-    const height = Math.round(p2.y - p1.y);
+  function normalizeDIPRect(rect) {
+    const x = Math.round(Number(rect?.x));
+    const y = Math.round(Number(rect?.y));
+    const width = Math.round(Number(rect?.width));
+    const height = Math.round(Number(rect?.height));
 
-    if (width > 0 && height > 0) {
-      return { x: Math.round(p1.x), y: Math.round(p1.y), width, height };
+    if (
+      Number.isFinite(x) &&
+      Number.isFinite(y) &&
+      Number.isFinite(width) &&
+      Number.isFinite(height) &&
+      width > 0 &&
+      height > 0
+    ) {
+      return { x, y, width, height };
     }
 
+    return null;
+  }
+
+  function fallbackPhysicalRect(rect) {
     return {
-      x: Math.round(event.x),
-      y: Math.round(event.y),
-      width: Math.round(event.width),
-      height: Math.round(event.height),
+      x: normalizeInteger(rect.x),
+      y: normalizeInteger(rect.y),
+      width: Math.max(1, normalizeInteger(rect.width, 1)),
+      height: Math.max(1, normalizeInteger(rect.height, 1)),
     };
+  }
+
+  function physicalScreenRectFromEvent(event) {
+    return {
+      x: normalizeInteger(event.x),
+      y: normalizeInteger(event.y),
+      width: Math.max(1, normalizeInteger(event.width, 1)),
+      height: Math.max(1, normalizeInteger(event.height, 1)),
+    };
+  }
+
+  function toDIPRect(event) {
+    const physicalRect = physicalScreenRectFromEvent(event);
+
+    if (typeof screen.screenToDipRect === 'function') {
+      try {
+        const dipRect = normalizeDIPRect(screen.screenToDipRect(null, physicalRect));
+        if (dipRect) {
+          return dipRect;
+        }
+      } catch {
+        // Fall through to point conversion for Electron builds with stricter argument handling.
+      }
+    }
+
+    const p1 = screen.screenToDipPoint({ x: physicalRect.x, y: physicalRect.y });
+    const p2 = screen.screenToDipPoint({
+      x: physicalRect.x + physicalRect.width,
+      y: physicalRect.y + physicalRect.height,
+    });
+
+    const pointConvertedRect = normalizeDIPRect({
+      x: p1.x,
+      y: p1.y,
+      width: p2.x - p1.x,
+      height: p2.y - p1.y,
+    });
+
+    return pointConvertedRect || fallbackPhysicalRect(physicalRect);
   }
 
   function applyOverlayBounds(bounds) {

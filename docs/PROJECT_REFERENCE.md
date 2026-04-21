@@ -193,10 +193,17 @@ overlayWindow.webContents.send('stratum:event', event);
 
 ### 5.7 DPI conversion
 
-`toDIPRect()` converts native screen coordinates into Electron DIP coordinates using `screen.screenToDipPoint()`.
-If conversion returns invalid dimensions, the code falls back to raw values.
+`toDIPRect()` converts native physical screen rectangles into Electron DIP rectangles using `screen.screenToDipRect(null, rect)`.
+If that API is unavailable, throws, or returns invalid dimensions, the runtime falls back to two-point conversion with `screen.screenToDipPoint()`.
+Only if both conversions fail does the code fall back to sanitized native values.
 
 This is important on Windows systems with display scaling enabled.
+
+Current builds use the stricter model documented in `docs/DPI_COORDINATE_MODEL.md`:
+
+- native tracking emits physical screen pixels
+- Electron main converts physical screen rects with `screen.screenToDipRect(null, rect)` before `BrowserWindow.setBounds()`
+- renderer hit testing keeps both native-style and CSS-space rectangles
 
 ## 6. Preload and IPC Contract
 
