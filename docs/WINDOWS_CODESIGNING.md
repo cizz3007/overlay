@@ -59,3 +59,5 @@ Then inspect the generated text file length:
 ```
 
 It should be a long string, not a short path-like value.
+
+This repository uses `scripts/electron-builder-config.cjs` for Windows packaging.

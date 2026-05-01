@@ -1,9 +1,3 @@
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-const projectRoot = path.resolve(scriptDir, '..');
-
 const hasCodeSigningMaterial = Boolean(
   process.env.CSC_LINK ||
     process.env.WIN_CSC_LINK ||
@@ -54,4 +48,4 @@ if (!hasCodeSigningMaterial) {
   );
 }
 
-export default config;
+module.exports = config;
