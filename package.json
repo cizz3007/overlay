@@ -18,9 +18,9 @@
     "build:main:packages": "npm run build:main:package && npm run build:main:runtime-package",
     "pack:main:package": "npm run build:main:package && npm pack ./release/npm/main-package",
     "pack:main:runtime-package": "npm run build:main:runtime-package && npm pack ./release/npm/main-runtime-package",
-    "pack:win": "npm run build && electron-builder --config scripts/electron-builder-config.cjs --win --dir",
-    "build:win": "npm run build && electron-builder --config scripts/electron-builder-config.cjs --win nsis portable",
-    "build:win:signed": "npm run build && electron-builder --config scripts/electron-builder-config.cjs --win nsis portable",
+    "pack:win": "npm run build && electron-builder --config scripts/electron-builder-config.cjs --win --dir --publish never",
+    "build:win": "npm run build && electron-builder --config scripts/electron-builder-config.cjs --win nsis portable --publish never",
+    "build:win:signed": "npm run build && electron-builder --config scripts/electron-builder-config.cjs --win nsis portable --publish never",
     "build:ch-overlay": "node scripts/ensure-cargo.mjs && cd native/ch-overlay-node && npx --yes @napi-rs/cli@2.18.4 build --platform --release",
     "build:dxgi-color": "node scripts/ensure-cargo.mjs && cd native/dxgi-color-node && npx --yes @napi-rs/cli@2.18.4 build --platform --release",
     "build:native": "npm run build:ch-overlay && npm run build:dxgi-color"

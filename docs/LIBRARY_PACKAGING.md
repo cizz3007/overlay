@@ -68,6 +68,7 @@ Recommended CI variables:
 Behavior:
 
 - `npm run build:win` uses `scripts/electron-builder-config.cjs`
+- `electron-builder` is run with `--publish never`
 - if signing material is present, Electron Builder signs Windows artifacts
 - if signing material is absent, the build still succeeds but remains unsigned
 

@@ -18,6 +18,11 @@
 8. uploads artifacts to the workflow run
 9. publishes tagged builds to GitHub Releases
 
+Important:
+
+- `electron-builder` publish is forced to `never`
+- GitHub Release upload is handled only by the workflow step using `softprops/action-gh-release`
+
 ## Trigger behavior
 
 - `main` push:
