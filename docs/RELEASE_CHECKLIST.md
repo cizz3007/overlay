@@ -14,6 +14,14 @@ git tag vX.Y.Z
 git push origin vX.Y.Z
 ```
 
+## Test on main before tagging
+
+```powershell
+git push origin main
+```
+
+Then confirm the `Release Build` workflow finishes successfully before creating the tag.
+
 ## After workflow starts
 
 - open GitHub Actions

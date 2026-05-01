@@ -2,6 +2,7 @@
 
 ## Trigger
 
+- push to `main` for a build verification run with uploaded artifacts
 - push a tag like `v0.1.0`
 - or run `Release Build` manually from GitHub Actions
 
@@ -16,6 +17,21 @@
 7. builds Windows installer and portable artifacts
 8. uploads artifacts to the workflow run
 9. publishes tagged builds to GitHub Releases
+
+## Trigger behavior
+
+- `main` push:
+  - builds artifacts
+  - uploads workflow artifacts
+  - does not publish a GitHub Release
+- `v*` tag push:
+  - builds artifacts
+  - uploads workflow artifacts
+  - publishes GitHub Release assets
+- manual run:
+  - builds artifacts
+  - uploads workflow artifacts
+  - does not publish a GitHub Release unless the ref is a tag
 
 ## Required secrets
 
