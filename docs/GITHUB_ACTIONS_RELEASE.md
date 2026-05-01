@@ -38,6 +38,14 @@ Important:
   - uploads workflow artifacts
   - does not publish a GitHub Release unless the ref is a tag
 
+## Actions runtime
+
+- the workflow opts into Node 24 for JavaScript-based GitHub Actions
+- action versions are pinned to Node 24 capable majors:
+- `actions/checkout@v6`
+- `actions/setup-node@v6`
+- `actions/upload-artifact@v6`
+
 ## Required secrets
 
 ### For signed integrity manifests
