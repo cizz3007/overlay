@@ -8,6 +8,9 @@
     "electron": "electron main/index.js",
     "start": "concurrently -k \"npm run dev\" \"wait-on tcp:3000 && npm run electron\"",
     "build": "vite build",
+    "security:generate-integrity-keypair": "node scripts/generate-integrity-keypair.mjs",
+    "security:generate-license-keypair": "node scripts/generate-license-keypair.mjs",
+    "security:prepare-csc-link": "node scripts/prepare-csc-link.mjs",
     "build:library:package": "node scripts/build-library-package.mjs",
     "pack:library": "npm run build:library:package && npm pack ./release/npm/library-package",
     "build:main:package": "node scripts/build-main-package.mjs",
@@ -15,8 +18,9 @@
     "build:main:packages": "npm run build:main:package && npm run build:main:runtime-package",
     "pack:main:package": "npm run build:main:package && npm pack ./release/npm/main-package",
     "pack:main:runtime-package": "npm run build:main:runtime-package && npm pack ./release/npm/main-runtime-package",
-    "pack:win": "npm run build && electron-builder --win --dir",
-    "build:win": "npm run build && electron-builder --win nsis portable",
+    "pack:win": "npm run build && electron-builder --config scripts/electron-builder-config.mjs --win --dir",
+    "build:win": "npm run build && electron-builder --config scripts/electron-builder-config.mjs --win nsis portable",
+    "build:win:signed": "npm run build && electron-builder --config scripts/electron-builder-config.mjs --win nsis portable",
     "build:ch-overlay": "node scripts/ensure-cargo.mjs && cd native/ch-overlay-node && npx --yes @napi-rs/cli@2.18.4 build --platform --release",
     "build:dxgi-color": "node scripts/ensure-cargo.mjs && cd native/dxgi-color-node && npx --yes @napi-rs/cli@2.18.4 build --platform --release",
     "build:native": "npm run build:ch-overlay && npm run build:dxgi-color"
@@ -39,26 +43,6 @@
     "@napi-rs/cli": "2.18.4"
   },
   "build": {
-    "appId": "com.stratumrs.overlay.demo",
-    "productName": "Stratum RS Overlay Demo App",
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "dist/**/*",
-      "main/**/*",
-      "native/ch-overlay-node/index.js",
-      "native/ch-overlay-node/*.node",
-      "native/dxgi-color-node/index.js",
-      "native/dxgi-color-node/*.node",
-      "package.json"
-    ],
-    "win": {
-      "signAndEditExecutable": false,
-      "target": [
-        "nsis",
-        "portable"
-      ]
-    }
+    "extends": null
   }
 }

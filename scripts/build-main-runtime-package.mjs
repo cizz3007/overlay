@@ -1,7 +1,9 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(scriptDir, '..');
@@ -19,6 +21,20 @@ await mkdir(outDir, { recursive: true });
 await build({
   entryPoints: [runtimeEntryPoint],
   outfile: path.join(outDir, 'index.cjs'),
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  target: 'node18',
+  minify: true,
+  legalComments: 'none',
+  sourcemap: false,
+  charset: 'ascii',
+  external: ['electron'],
+});
+
+await build({
+  entryPoints: [path.join(projectRoot, 'main', 'license.js')],
+  outfile: path.join(outDir, 'license.cjs'),
   bundle: true,
   platform: 'node',
   format: 'cjs',
@@ -63,7 +79,11 @@ const publishPackage = {
   },
   files: [
     'index.cjs',
+    'license.cjs',
     'preload.cjs',
+    'INTEGRITY.json',
+    'INTEGRITY.pub.pem',
+    'LICENSE.pub.pem',
     'README.md',
   ],
   keywords: [
@@ -113,5 +133,103 @@ startOverlayRuntime({
 
 await writeFile(path.join(outDir, 'package.json'), `${JSON.stringify(publishPackage, null, 2)}\n`, 'utf8');
 await writeFile(path.join(outDir, 'README.md'), readme, 'utf8');
+
+async function collectFiles(dir, baseDir = dir) {
+  const entries = await readdir(dir, { withFileTypes: true });
+  const files = [];
+
+  for (const entry of entries) {
+    const absolutePath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...(await collectFiles(absolutePath, baseDir)));
+      continue;
+    }
+
+    files.push(path.relative(baseDir, absolutePath));
+  }
+
+  return files.sort();
+}
+
+function stableStringify(value) {
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => stableStringify(entry)).join(',')}]`;
+  }
+
+  if (value && typeof value === 'object') {
+    const keys = Object.keys(value).sort();
+    return `{${keys
+      .map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`)
+      .join(',')}}`;
+  }
+
+  return JSON.stringify(value);
+}
+
+function loadOptionalPrivateKey() {
+  const inlineKey = process.env.STRATUM_INTEGRITY_PRIVATE_KEY_PEM;
+  if (inlineKey) {
+    return inlineKey;
+  }
+
+  const keyPath = process.env.STRATUM_INTEGRITY_PRIVATE_KEY_PATH;
+  if (keyPath && existsSync(keyPath)) {
+    return readFileSync(keyPath, 'utf8');
+  }
+
+  return null;
+}
+
+function derivePublicKeyPem(privateKeyPem) {
+  return createPublicKey(createPrivateKey(privateKeyPem)).export({
+    type: 'spki',
+    format: 'pem',
+  });
+}
+
+const packagedFiles = (await collectFiles(outDir)).filter((file) => file !== 'INTEGRITY.json');
+const integrityFiles = {};
+for (const relativeFile of packagedFiles) {
+  const absolutePath = path.join(outDir, relativeFile);
+  const fileStats = await stat(absolutePath);
+  if (!fileStats.isFile()) {
+    continue;
+  }
+
+  const digest = createHash('sha256').update(await readFile(absolutePath)).digest('hex');
+  integrityFiles[relativeFile] = digest;
+}
+
+const integrityManifest = {
+  version: 1,
+  algorithm: 'sha256',
+  files: integrityFiles,
+};
+
+const privateKeyPem = loadOptionalPrivateKey();
+if (privateKeyPem) {
+  integrityManifest.signature = sign(
+    null,
+    Buffer.from(stableStringify(integrityManifest)),
+    createPrivateKey(privateKeyPem),
+  ).toString('base64');
+
+  await writeFile(path.join(outDir, 'INTEGRITY.pub.pem'), derivePublicKeyPem(privateKeyPem), 'utf8');
+}
+
+const bundledLicensePublicKeyPath = process.env.STRATUM_LICENSE_PUBLIC_KEY_PATH;
+if (bundledLicensePublicKeyPath && existsSync(bundledLicensePublicKeyPath)) {
+  await writeFile(
+    path.join(outDir, 'LICENSE.pub.pem'),
+    readFileSync(bundledLicensePublicKeyPath, 'utf8'),
+    'utf8',
+  );
+}
+
+await writeFile(
+  path.join(outDir, 'INTEGRITY.json'),
+  `${JSON.stringify(integrityManifest, null, 2)}\n`,
+  'utf8',
+);
 
 console.log(`Created protected Electron main package at ${outDir}`);

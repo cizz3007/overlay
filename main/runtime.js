@@ -4,6 +4,8 @@ const path = require('path');
 
 const stratumOverlay = require('./ch-overlay-bridge');
 const dxgiColor = require('./dxgi-color-bridge');
+const { verifyPackagedArtifacts } = require('./integrity');
+const { resolveLicense } = require('./license');
 
 const DEFAULT_DEV_SERVER_URL = 'http://localhost:3000';
 const DEFAULT_CONTROL_ROUTE = 'main';
@@ -73,6 +75,11 @@ function createOverlayRuntime(userOptions = {}) {
     quitOnAllWindowsClosed: userOptions.quitOnAllWindowsClosed !== false,
     logNativeStatus:
       userOptions.logNativeStatus !== false && userOptions.logLicenseStatus !== false,
+    verifyIntegrity: userOptions.verifyIntegrity !== false,
+    requireSignedIntegrity: userOptions.requireSignedIntegrity === true,
+    integrityPublicKey: userOptions.integrityPublicKey,
+    integrityManifestPath: userOptions.integrityManifestPath,
+    license: userOptions.license ?? null,
   };
 
   const preloadPath = resolvePreloadPath();
@@ -514,15 +521,36 @@ function createOverlayRuntime(userOptions = {}) {
       return state.startPromise;
     }
 
-    state.startPromise = app.whenReady().then(() => {
+    state.startPromise = app.whenReady().then(async () => {
       loadEnvFile(options.envPath);
 
-      const trackingReady = stratumOverlay.init();
+      if (options.verifyIntegrity) {
+        const integrity = verifyPackagedArtifacts(__dirname, {
+          integrityManifestPath: options.integrityManifestPath,
+          integrityPublicKey: options.integrityPublicKey,
+          requireSignedIntegrity: options.requireSignedIntegrity,
+        });
+
+        if (integrity.verified) {
+          console.log(
+            `[CH-OVERLAY] integrity: verified ${integrity.fileCount} files${
+              integrity.signatureVerified ? ' (signature)' : ''
+            }`,
+          );
+        }
+      }
+
+      const licenseResult = await resolveLicense(__dirname, options.license || {});
+      const trackingReady = stratumOverlay.init(licenseResult.licenseKey || undefined);
       const dxgiColorReady = dxgiColor.init();
       state.trackingEnabled = trackingReady;
       state.dxgiColorEnabled = dxgiColorReady;
 
       if (options.logNativeStatus) {
+        if (options.license) {
+          const licenseStatus = licenseResult.verified ? 'verified' : licenseResult.source || 'none';
+          console.log(`[CH-OVERLAY] license: ${licenseStatus}`);
+        }
         const status = trackingReady ? '✅' : '❌';
         console.log(`[CH-OVERLAY] ch-overlay-node: ${status}`);
         const dxgiStatus = dxgiColorReady ? '✅' : '❌';

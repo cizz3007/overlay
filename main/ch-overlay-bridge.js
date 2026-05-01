@@ -83,7 +83,7 @@ function normalizeTargets(targets) {
 /**
  * Load `ch-overlay-node` on Windows. Returns false on non-Windows or if the module is missing / broken.
  */
-function init() {
+function init(licenseKey) {
   stopNativeTracking();
 
   useNativeTracking = false;
@@ -100,7 +100,7 @@ function init() {
       nativeModule = ch;
       useNativeTracking = true;
       if (typeof ch.init === 'function') {
-        ch.init();
+        ch.init(typeof licenseKey === 'string' ? licenseKey : undefined);
       }
       debugLog('Using ch-overlay-node (WinEvent hooks, no injection)');
       return true;

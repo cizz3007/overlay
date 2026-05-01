@@ -1,0 +1,139 @@
+name: Release Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git ref to build
+        required: false
+        default: ''
+      sign_windows:
+        description: Enable Windows code signing when certificate secrets are available
+        required: false
+        default: true
+        type: boolean
+      bundle_license_public_key:
+        description: Bundle LICENSE.pub.pem from secret into distributables
+        required: false
+        default: true
+        type: boolean
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+    env:
+      CI: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build native modules
+        run: npm run build:native
+
+      - name: Prepare signing keys
+        shell: pwsh
+        env:
+          STRATUM_INTEGRITY_PRIVATE_KEY_PEM: ${{ secrets.STRATUM_INTEGRITY_PRIVATE_KEY_PEM }}
+          STRATUM_LICENSE_PUBLIC_KEY_PEM: ${{ secrets.STRATUM_LICENSE_PUBLIC_KEY_PEM }}
+        run: |
+          New-Item -ItemType Directory -Force -Path release\keys | Out-Null
+
+          if (-not [string]::IsNullOrWhiteSpace($env:STRATUM_INTEGRITY_PRIVATE_KEY_PEM)) {
+            Set-Content -LiteralPath release\keys\integrity-private.pem -Value $env:STRATUM_INTEGRITY_PRIVATE_KEY_PEM -NoNewline
+            "STRATUM_INTEGRITY_PRIVATE_KEY_PATH=$PWD\release\keys\integrity-private.pem" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
+          if (
+            ('${{ github.event_name }}' -eq 'push' -or '${{ github.event.inputs.bundle_license_public_key }}' -eq 'true') -and
+            -not [string]::IsNullOrWhiteSpace($env:STRATUM_LICENSE_PUBLIC_KEY_PEM)
+          ) {
+            Set-Content -LiteralPath release\keys\license-public.pem -Value $env:STRATUM_LICENSE_PUBLIC_KEY_PEM -NoNewline
+            "STRATUM_LICENSE_PUBLIC_KEY_PATH=$PWD\release\keys\license-public.pem" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
+      - name: Build protected npm packages
+        run: |
+          npm run build:library:package
+          npm run build:main:runtime-package
+
+      - name: Pack npm tarballs
+        shell: pwsh
+        run: |
+          Push-Location release\npm\library-package
+          npm pack
+          Pop-Location
+          Push-Location release\npm\main-runtime-package
+          npm pack
+          Pop-Location
+
+      - name: Prepare Windows signing environment
+        shell: pwsh
+        env:
+          INPUT_SIGN_WINDOWS: ${{ github.event.inputs.sign_windows }}
+          SECRET_CSC_LINK: ${{ secrets.CSC_LINK }}
+          SECRET_CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          SECRET_CSC_NAME: ${{ secrets.CSC_NAME }}
+          SECRET_WIN_PUBLISHER_NAME: ${{ secrets.WIN_PUBLISHER_NAME }}
+        run: |
+          $shouldSign = ('${{ github.event_name }}' -eq 'push') -or ($env:INPUT_SIGN_WINDOWS -eq 'true')
+
+          if ($shouldSign -and -not [string]::IsNullOrWhiteSpace($env:SECRET_CSC_LINK)) {
+            "CSC_LINK=$env:SECRET_CSC_LINK" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
+          if ($shouldSign -and -not [string]::IsNullOrWhiteSpace($env:SECRET_CSC_KEY_PASSWORD)) {
+            "CSC_KEY_PASSWORD=$env:SECRET_CSC_KEY_PASSWORD" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
+          if ($shouldSign -and -not [string]::IsNullOrWhiteSpace($env:SECRET_CSC_NAME)) {
+            "CSC_NAME=$env:SECRET_CSC_NAME" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
+          if (-not [string]::IsNullOrWhiteSpace($env:SECRET_WIN_PUBLISHER_NAME)) {
+            "WIN_PUBLISHER_NAME=$env:SECRET_WIN_PUBLISHER_NAME" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
+      - name: Build signed or unsigned Windows artifacts
+        run: npm run build:win
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts
+          path: |
+            release/*.exe
+            release/*.blockmap
+            release/win-unpacked/**
+            release/npm/library-package/**
+            release/npm/main-runtime-package/**
+          if-no-files-found: error
+
+      - name: Publish GitHub release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/*.exe
+            release/*.blockmap
+            release/npm/library-package/*.tgz
+            release/npm/main-runtime-package/*.tgz

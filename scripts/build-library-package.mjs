@@ -1,6 +1,7 @@
 import { build } from 'esbuild';
-import { createHash } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,6 +30,14 @@ const runtimeEntries = [
   {
     entry: path.join(projectRoot, 'main', 'dxgi-color-bridge.js'),
     outfile: path.join(outDir, 'main', 'dxgi-color-bridge.js'),
+  },
+  {
+    entry: path.join(projectRoot, 'main', 'integrity.js'),
+    outfile: path.join(outDir, 'main', 'integrity.js'),
+  },
+  {
+    entry: path.join(projectRoot, 'main', 'license.js'),
+    outfile: path.join(outDir, 'main', 'license.js'),
   },
 ];
 
@@ -118,6 +127,25 @@ export interface OverlayRuntimeOptions {
   quitOnAllWindowsClosed?: boolean;
   logNativeStatus?: boolean;
   logLicenseStatus?: boolean;
+  verifyIntegrity?: boolean;
+  requireSignedIntegrity?: boolean;
+  integrityPublicKey?: string;
+  integrityManifestPath?: string;
+  license?: {
+    enabled?: boolean;
+    required?: boolean;
+    endpoint?: string;
+    method?: string;
+    apiKey?: string;
+    headers?: Record<string, string>;
+    token?: string | Record<string, unknown>;
+    publicKey?: string;
+    appId?: string;
+    appVersion?: string;
+    machineId?: string;
+    metadata?: Record<string, unknown>;
+    timeoutMs?: number;
+  };
 }
 
 export interface OverlayRuntimeHandle {
@@ -190,7 +218,9 @@ await processTracking({
 
 - The package ships minified CommonJS runtime files plus an ESM entry wrapper.
 - Native Windows bindings are included under \`native/\`.
-- \`SHA256SUMS.txt\` can be used to verify package contents after packing.
+- \`INTEGRITY.json\` is verified automatically by the runtime when present.
+- Optional signed license tokens can be verified with a bundled or injected public key.
+- \`SHA256SUMS.txt\` can be used for manual verification after packing.
 - Do not embed long-lived secrets in client bundles. Use external secret delivery or a server-side licensing check.
 
 ## Limits
@@ -222,6 +252,9 @@ const publishPackage = {
     'index.d.ts',
     'main/',
     'native/',
+    'INTEGRITY.json',
+    'INTEGRITY.pub.pem',
+    'LICENSE.pub.pem',
     'README.md',
     'SHA256SUMS.txt',
   ],
@@ -267,8 +300,47 @@ async function collectFiles(dir, baseDir = dir) {
   return files.sort();
 }
 
-const packagedFiles = (await collectFiles(outDir)).filter((file) => file !== 'SHA256SUMS.txt');
+function stableStringify(value) {
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => stableStringify(entry)).join(',')}]`;
+  }
+
+  if (value && typeof value === 'object') {
+    const keys = Object.keys(value).sort();
+    return `{${keys
+      .map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`)
+      .join(',')}}`;
+  }
+
+  return JSON.stringify(value);
+}
+
+function loadOptionalPrivateKey() {
+  const inlineKey = process.env.STRATUM_INTEGRITY_PRIVATE_KEY_PEM;
+  if (inlineKey) {
+    return inlineKey;
+  }
+
+  const keyPath = process.env.STRATUM_INTEGRITY_PRIVATE_KEY_PATH;
+  if (keyPath && existsSync(keyPath)) {
+    return readFileSync(keyPath, 'utf8');
+  }
+
+  return null;
+}
+
+function derivePublicKeyPem(privateKeyPem) {
+  return createPublicKey(createPrivateKey(privateKeyPem)).export({
+    type: 'spki',
+    format: 'pem',
+  });
+}
+
+const packagedFiles = (await collectFiles(outDir)).filter(
+  (file) => file !== 'SHA256SUMS.txt' && file !== 'INTEGRITY.json',
+);
 const checksums = [];
+const integrityFiles = {};
 
 for (const relativeFile of packagedFiles) {
   const absoluteFile = path.join(outDir, relativeFile);
@@ -280,8 +352,40 @@ for (const relativeFile of packagedFiles) {
   const content = await readFile(absoluteFile);
   const digest = createHash('sha256').update(content).digest('hex');
   checksums.push(`${digest}  ${relativeFile}`);
+  integrityFiles[relativeFile] = digest;
 }
 
+const integrityManifest = {
+  version: 1,
+  algorithm: 'sha256',
+  files: integrityFiles,
+};
+
+const privateKeyPem = loadOptionalPrivateKey();
+if (privateKeyPem) {
+  integrityManifest.signature = sign(
+    null,
+    Buffer.from(stableStringify(integrityManifest)),
+    createPrivateKey(privateKeyPem),
+  ).toString('base64');
+
+  await writeFile(path.join(outDir, 'INTEGRITY.pub.pem'), derivePublicKeyPem(privateKeyPem), 'utf8');
+}
+
+const bundledLicensePublicKeyPath = process.env.STRATUM_LICENSE_PUBLIC_KEY_PATH;
+if (bundledLicensePublicKeyPath && existsSync(bundledLicensePublicKeyPath)) {
+  await writeFile(
+    path.join(outDir, 'LICENSE.pub.pem'),
+    readFileSync(bundledLicensePublicKeyPath, 'utf8'),
+    'utf8',
+  );
+}
+
+await writeFile(
+  path.join(outDir, 'INTEGRITY.json'),
+  `${JSON.stringify(integrityManifest, null, 2)}\n`,
+  'utf8',
+);
 await writeFile(path.join(outDir, 'SHA256SUMS.txt'), `${checksums.join('\n')}\n`, 'utf8');
 
 console.log(`Created library package at ${outDir}`);
