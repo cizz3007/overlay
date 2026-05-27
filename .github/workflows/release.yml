@@ -79,8 +79,18 @@ jobs:
       - name: Verify package contents
         shell: pwsh
         run: |
-          yarn --cwd release/npm/library-package pack --filename ../the-overlay-check.tgz
-          Remove-Item -LiteralPath release\npm\the-overlay-check.tgz
+          $exitCode = 0
+          Push-Location release\npm\library-package
+          try {
+            yarn pack --filename the-overlay-check.tgz
+            $exitCode = $LASTEXITCODE
+          } finally {
+            Remove-Item -LiteralPath the-overlay-check.tgz -ErrorAction SilentlyContinue
+            Pop-Location
+          }
+          if ($exitCode -ne 0) {
+            exit $exitCode
+          }
 
       - name: Upload library package artifact
         uses: actions/upload-artifact@v6

@@ -79,7 +79,10 @@ yarn lint
 yarn build:native
 yarn build:library:package
 yarn validate:library-package
-yarn --cwd release/npm/library-package pack --filename ../the-overlay-check.tgz
+Push-Location release\npm\library-package
+yarn pack --filename the-overlay-check.tgz
+Remove-Item -LiteralPath the-overlay-check.tgz
+Pop-Location
 ```
 
 ## Notes

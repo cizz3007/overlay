@@ -144,5 +144,5 @@ If you distribute without Windows code signing:
 1. Run `yarn build:library:package`
 2. Inspect `release/npm/library-package/package.json`
 3. Run `yarn validate:library-package`
-4. Run `yarn --cwd release/npm/library-package pack --filename ../the-overlay-check.tgz`
+4. Run `yarn pack --filename the-overlay-check.tgz` from `release/npm/library-package`
 5. Verify `SHA256SUMS.txt` after packing/unpacking

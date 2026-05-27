@@ -34,6 +34,16 @@ assert(rootPackage.scripts?.prepare === 'husky', 'prepare must install Husky hoo
 assert(rootPackage.scripts?.commit === 'node scripts/commitizen.mjs', 'commit script must launch Commitizen through the wrapper.');
 assert(rootPackage.config?.commitizen?.path === 'node_modules/cz-git', 'Commitizen must use the cz-git adapter.');
 assert(!existsSync(path.join(projectRoot, 'package-lock.json')), 'package-lock.json must not exist when Yarn is fixed.');
+
+for (const scriptName of ['pack:library', 'pack:main:package', 'pack:main:runtime-package']) {
+  const script = rootPackage.scripts?.[scriptName] || '';
+  assert(
+    script.includes('node scripts/pack-generated-package.mjs'),
+    `${scriptName} must pack through scripts/pack-generated-package.mjs.`,
+  );
+  assert(!script.includes('yarn --cwd'), `${scriptName} must not mix yarn --cwd with relative --filename paths.`);
+}
+
 assert(releaseConfig.branches?.includes('main'), 'Semantic release must publish from main.');
 assert(releaseConfig.tagFormat === 'v${version}', 'Semantic release must keep v-prefixed npm version tags.');
 
@@ -49,7 +59,8 @@ assert(workflow.includes('yarn install --frozen-lockfile'), 'Workflow must insta
 assert(workflow.includes('yarn commitlint:ci'), 'Workflow must lint commit messages before publishing.');
 assert(workflow.includes('yarn lint'), 'Workflow must run project lint checks before publishing.');
 assert(workflow.includes('yarn validate:library-package'), 'Workflow must validate the generated library package.');
-assert(workflow.includes('yarn --cwd release/npm/library-package pack'), 'Workflow must verify package packing with Yarn.');
+assert(workflow.includes('Push-Location release\\npm\\library-package'), 'Workflow must pack from the generated library package directory.');
+assert(workflow.includes('yarn pack --filename the-overlay-check.tgz'), 'Workflow must verify package packing with Yarn.');
 assert(workflow.includes('yarn release'), 'Workflow must publish through semantic-release.');
 assert(workflow.includes('NPM_TOKEN'), 'Workflow must require NPM_TOKEN for npm publishing.');
 assert(!workflow.includes('npm ci'), 'Workflow must not install with npm.');
