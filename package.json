@@ -9,7 +9,7 @@
   "scripts": {
     "preinstall": "node scripts/enforce-yarn.mjs",
     "prepare": "husky",
-    "commit": "cz",
+    "commit": "node scripts/commitizen.mjs",
     "dev": "vite",
     "electron": "electron main/index.js",
     "start": "concurrently -k \"yarn dev\" \"wait-on tcp:3000 && yarn electron\"",

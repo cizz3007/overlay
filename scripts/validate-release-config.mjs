@@ -31,7 +31,7 @@ assert(commitlintConfig.rules?.['scope-empty']?.[0] === 2, 'Commitlint must requ
 assert(rootPackage.packageManager === 'yarn@1.22.22', 'Package manager must be pinned to Yarn 1.22.22.');
 assert(rootPackage.scripts?.preinstall === 'node scripts/enforce-yarn.mjs', 'preinstall must enforce Yarn usage.');
 assert(rootPackage.scripts?.prepare === 'husky', 'prepare must install Husky hooks.');
-assert(rootPackage.scripts?.commit === 'cz', 'commit script must launch Commitizen.');
+assert(rootPackage.scripts?.commit === 'node scripts/commitizen.mjs', 'commit script must launch Commitizen through the wrapper.');
 assert(rootPackage.config?.commitizen?.path === 'node_modules/cz-git', 'Commitizen must use the cz-git adapter.');
 assert(!existsSync(path.join(projectRoot, 'package-lock.json')), 'package-lock.json must not exist when Yarn is fixed.');
 assert(releaseConfig.branches?.includes('main'), 'Semantic release must publish from main.');
