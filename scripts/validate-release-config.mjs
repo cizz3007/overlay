@@ -67,6 +67,9 @@ assert(workflow.includes('::group::Pack verification'), 'Workflow must log pack 
 assert(workflow.includes('::group::NPM authentication'), 'Workflow must log npm authentication details.');
 assert(workflow.includes('::group::Publish context'), 'Workflow must log npm publish context.');
 assert(workflow.includes('npm whoami --registry https://registry.npmjs.org/'), 'Workflow must verify npm authentication before semantic-release.');
+assert(workflow.includes('NPM_CONFIG_PROVENANCE: false'), 'Private repository npm publish must disable provenance.');
+assert(!workflow.includes('NPM_CONFIG_PROVENANCE: true'), 'Private repository npm publish must not enable provenance.');
+assert(!workflow.includes('id-token: write'), 'Private repository npm publish must not request OIDC id-token for npm provenance.');
 assert(workflow.includes('Push-Location release\\npm\\library-package'), 'Workflow must pack from the generated library package directory.');
 assert(workflow.includes('yarn pack --filename the-overlay-check.tgz'), 'Workflow must verify package packing with Yarn.');
 assert(workflow.includes('yarn release'), 'Workflow must publish through semantic-release.');

@@ -11,7 +11,6 @@ on:
 
 permissions:
   contents: write
-  id-token: write
 
 jobs:
   validate-and-publish:
@@ -221,7 +220,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_CONFIG_PROVENANCE: true
+          NPM_CONFIG_PROVENANCE: false
         shell: pwsh
         run: |
           Write-Host "::group::Publish context"
@@ -229,6 +228,7 @@ jobs:
           Write-Host "sha=${{ github.sha }}"
           Write-Host "NPM_TOKEN present=$(-not [string]::IsNullOrWhiteSpace($env:NPM_TOKEN))"
           Write-Host "NPM_CONFIG_PROVENANCE=$env:NPM_CONFIG_PROVENANCE"
+          Write-Host "provenance disabled because npm only supports GitHub Actions provenance from public source repositories"
           Write-Host "::endgroup::"
 
           yarn release --debug

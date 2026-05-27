@@ -34,6 +34,12 @@ Add it in GitHub as `Settings > Secrets and variables > Actions > New repository
 
 If `Verify npm authentication` fails, the token is missing, expired, or does not have publish permission for the npm package.
 
+## Provenance
+
+NPM provenance is disabled in this workflow because the source repository is private.
+NPM currently rejects GitHub Actions provenance bundles from private source repositories.
+If the repository is made public later, provenance can be re-enabled by adding `id-token: write` and setting `NPM_CONFIG_PROVENANCE=true`.
+
 ### For signed integrity manifests
 
 - `STRATUM_INTEGRITY_PRIVATE_KEY_PEM`
