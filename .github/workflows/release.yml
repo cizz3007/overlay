@@ -1,33 +1,20 @@
-name: Release Build
+name: Library Release
 
 on:
   workflow_dispatch:
-    inputs:
-      ref:
-        description: Git ref to build
-        required: false
-        default: ''
-      sign_windows:
-        description: Enable Windows code signing when certificate secrets are available
-        required: false
-        default: true
-        type: boolean
-      bundle_license_public_key:
-        description: Bundle LICENSE.pub.pem from secret into distributables
-        required: false
-        default: true
-        type: boolean
+  pull_request:
+    branches:
+      - main
   push:
     branches:
       - main
-    tags:
-      - 'v*'
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
-  build-release:
+  validate-and-publish:
     runs-on: windows-latest
     env:
       CI: true
@@ -36,24 +23,36 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.inputs.ref || github.ref }}
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
           node-version: 20
-          cache: npm
+          cache: yarn
+          registry-url: https://registry.npmjs.org
+
+      - name: Enable Yarn
+        run: |
+          corepack enable
+          corepack prepare yarn@1.22.22 --activate
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
       - name: Install dependencies
-        run: npm ci
+        run: yarn install --frozen-lockfile
+
+      - name: Lint commit messages
+        run: yarn commitlint:ci
+
+      - name: Lint project rules
+        run: yarn lint
 
       - name: Build native modules
-        run: npm run build:native
+        run: yarn build:native
 
-      - name: Prepare signing keys
+      - name: Prepare package signing keys
         shell: pwsh
         env:
           STRATUM_INTEGRITY_PRIVATE_KEY_PEM: ${{ secrets.STRATUM_INTEGRITY_PRIVATE_KEY_PEM }}
@@ -66,77 +65,35 @@ jobs:
             "STRATUM_INTEGRITY_PRIVATE_KEY_PATH=$PWD\release\keys\integrity-private.pem" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           }
 
-          if (
-            ('${{ github.event_name }}' -eq 'push' -or '${{ github.event.inputs.bundle_license_public_key }}' -eq 'true') -and
-            -not [string]::IsNullOrWhiteSpace($env:STRATUM_LICENSE_PUBLIC_KEY_PEM)
-          ) {
+          if (-not [string]::IsNullOrWhiteSpace($env:STRATUM_LICENSE_PUBLIC_KEY_PEM)) {
             Set-Content -LiteralPath release\keys\license-public.pem -Value $env:STRATUM_LICENSE_PUBLIC_KEY_PEM -NoNewline
             "STRATUM_LICENSE_PUBLIC_KEY_PATH=$PWD\release\keys\license-public.pem" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           }
 
-      - name: Build protected npm packages
-        run: |
-          npm run build:library:package
-          npm run build:main:runtime-package
+      - name: Build library package
+        run: yarn build:library:package
 
-      - name: Pack npm tarballs
+      - name: Validate library package
+        run: yarn validate:library-package
+
+      - name: Verify package contents
         shell: pwsh
         run: |
-          Push-Location release\npm\library-package
-          npm pack
-          Pop-Location
-          Push-Location release\npm\main-runtime-package
-          npm pack
-          Pop-Location
+          yarn --cwd release/npm/library-package pack --filename ../the-overlay-check.tgz
+          Remove-Item -LiteralPath release\npm\the-overlay-check.tgz
 
-      - name: Prepare Windows signing environment
-        shell: pwsh
-        env:
-          INPUT_SIGN_WINDOWS: ${{ github.event.inputs.sign_windows }}
-          SECRET_CSC_LINK: ${{ secrets.CSC_LINK }}
-          SECRET_CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          SECRET_CSC_NAME: ${{ secrets.CSC_NAME }}
-          SECRET_WIN_PUBLISHER_NAME: ${{ secrets.WIN_PUBLISHER_NAME }}
-        run: |
-          $shouldSign = ('${{ github.event_name }}' -eq 'push') -or ($env:INPUT_SIGN_WINDOWS -eq 'true')
-
-          if ($shouldSign -and -not [string]::IsNullOrWhiteSpace($env:SECRET_CSC_LINK)) {
-            "CSC_LINK=$env:SECRET_CSC_LINK" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          }
-
-          if ($shouldSign -and -not [string]::IsNullOrWhiteSpace($env:SECRET_CSC_KEY_PASSWORD)) {
-            "CSC_KEY_PASSWORD=$env:SECRET_CSC_KEY_PASSWORD" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          }
-
-          if ($shouldSign -and -not [string]::IsNullOrWhiteSpace($env:SECRET_CSC_NAME)) {
-            "CSC_NAME=$env:SECRET_CSC_NAME" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          }
-
-          if (-not [string]::IsNullOrWhiteSpace($env:SECRET_WIN_PUBLISHER_NAME)) {
-            "WIN_PUBLISHER_NAME=$env:SECRET_WIN_PUBLISHER_NAME" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          }
-
-      - name: Build signed or unsigned Windows artifacts
-        run: npm run build:win
-
-      - name: Upload release artifacts
+      - name: Upload library package artifact
         uses: actions/upload-artifact@v6
         with:
-          name: ${{ startsWith(github.ref, 'refs/tags/v') && 'release-artifacts' || 'main-build-artifacts' }}
-          path: |
-            release/*.exe
-            release/*.blockmap
-            release/win-unpacked/**
-            release/npm/library-package/**
-            release/npm/main-runtime-package/**
+          name: library-package
+          path: release/npm/library-package/**
           if-no-files-found: error
 
-      - name: Publish GitHub release assets
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            release/*.exe
-            release/*.blockmap
-            release/npm/library-package/*.tgz
-            release/npm/main-runtime-package/*.tgz
+      - name: Publish npm package
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_PROVENANCE: true
+        run: yarn release

@@ -43,12 +43,12 @@ Tracking starts automatically when the app becomes ready, and the dashboard wind
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Starts Vite only |
-| `npm run electron` | Starts Electron only |
+| `yarn dev` | Starts Vite only |
+| `yarn electron` | Starts Electron only |
 | `npm start` | Starts Vite on port `3000`, waits for it, then launches Electron |
-| `npm run build` | Builds the renderer into `dist/` |
-| `npm run pack:win` | Builds the renderer and creates unpacked Windows app output |
-| `npm run build:win` | Builds the renderer and creates Windows installer and portable EXE |
+| `yarn build` | Builds the renderer into `dist/` |
+| `yarn pack:win` | Builds the renderer and creates unpacked Windows app output |
+| `yarn build:win` | Builds the renderer and creates Windows installer and portable EXE |
 
 ### Startup flow
 
@@ -466,7 +466,7 @@ The main process now loads `.env` from the repository root (for other settings y
 
 ### 10.2 Native module on Windows
 
-Tracking needs a built `ch-overlay-node` binary (`npm run build:ch-overlay`). Without it, the app still runs but window tracking stays disabled.
+Tracking needs a built `ch-overlay-node` binary (`yarn build:ch-overlay`). Without it, the app still runs but window tracking stays disabled.
 
 ### 10.3 Dashboard is not wired
 

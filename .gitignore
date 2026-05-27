@@ -2,6 +2,7 @@ node_modules/
 release/
 dist/
 *.tgz
+package-lock.json
 npm
 scripts/.stratum-license-issuer.pem
 native/ch-overlay/target/

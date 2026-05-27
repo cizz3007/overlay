@@ -1,0 +1,19 @@
+#!/usr/bin/env sh
+
+case "$2" in
+  merge|squash)
+    exit 0
+    ;;
+esac
+
+if [ -n "$CI" ]; then
+  exit 0
+fi
+
+if [ ! -t 1 ]; then
+  echo "Interactive Commitizen prompt is required. Run: yarn commit" >&2
+  exit 1
+fi
+
+exec < /dev/tty
+yarn -s cz --hook

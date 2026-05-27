@@ -233,15 +233,15 @@ const publishPackage = {
   version,
   description: 'Reusable Electron overlay runtime with bundled Windows native bridges.',
   license: 'UNLICENSED',
-  type: 'module',
+  type: 'commonjs',
   main: './index.cjs',
   module: './index.mjs',
   types: './index.d.ts',
   exports: {
     '.': {
+      types: './index.d.ts',
       import: './index.mjs',
       require: './index.cjs',
-      types: './index.d.ts',
     },
     './preload': './main/preload.js',
     './package.json': './package.json',

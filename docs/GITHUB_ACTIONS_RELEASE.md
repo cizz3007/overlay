@@ -1,104 +1,91 @@
-# GitHub Actions Release Flow
+# GitHub Actions Library Release Flow
 
 ## Trigger
 
-- push to `main` for a build verification run with uploaded artifacts
-- push a tag like `v0.1.0`
-- or run `Release Build` manually from GitHub Actions
+- pull request to `main` for validation
+- push to `main` for validation plus npm publishing
+- manual `Library Release` run for validation
+
+The workflow does not build Electron installers and does not publish GitHub Release assets.
 
 ## What the workflow does
 
-1. installs Node and Rust on `windows-latest`
-2. runs `npm ci`
-3. builds the native `.node` modules
-4. injects integrity and license keys from GitHub Secrets
-5. builds the protected npm packages
-6. packs the npm packages into `.tgz`
-7. builds Windows installer and portable artifacts
-8. uploads artifacts to the workflow run
-9. publishes tagged builds to GitHub Releases
-
-Important:
-
-- `electron-builder` publish is forced to `never`
-- GitHub Release upload is handled only by the workflow step using `softprops/action-gh-release`
-
-## Trigger behavior
-
-- `main` push:
-  - builds artifacts
-  - uploads workflow artifacts
-  - does not publish a GitHub Release
-- `v*` tag push:
-  - builds artifacts
-  - uploads workflow artifacts
-  - publishes GitHub Release assets
-- manual run:
-  - builds artifacts
-  - uploads workflow artifacts
-  - does not publish a GitHub Release unless the ref is a tag
-
-## Actions runtime
-
-- the workflow opts into Node 24 for JavaScript-based GitHub Actions
-- action versions are pinned to Node 24 capable majors:
-- `actions/checkout@v6`
-- `actions/setup-node@v6`
-- `actions/upload-artifact@v6`
+1. checks out the full git history for commit analysis
+2. installs Node and Rust on `windows-latest`
+3. runs `yarn install --frozen-lockfile`
+4. lints commit messages with `commitlint`
+5. runs project release/lint checks
+6. builds the native `.node` modules
+7. injects optional integrity and license public-key material from GitHub Secrets
+8. builds `release/npm/library-package`
+9. validates that only the core library package is publishable
+10. packs the generated package with Yarn to verify package contents
+11. publishes to npm with `semantic-release` only on `main` push
 
 ## Required secrets
+
+### For npm publishing
+
+- `NPM_TOKEN`
+
+Use an npm automation token with permission to publish `the-overlay`.
 
 ### For signed integrity manifests
 
 - `STRATUM_INTEGRITY_PRIVATE_KEY_PEM`
 
-This should contain the PEM text of `integrity-private.pem`.
+If omitted, `INTEGRITY.json` is still generated but remains unsigned.
 
 ### For bundled license verification
 
 - `STRATUM_LICENSE_PUBLIC_KEY_PEM`
 
-This should contain the PEM text of `license-public.pem`.
+If omitted, `LICENSE.pub.pem` is not bundled.
 
-### For anonymous unsigned distribution
+## Commit and release rules
 
-No Windows code-signing secret is required.
+Every commit must use a scoped conventional commit title:
 
-This is the current recommended path if you want to avoid tying the release pipeline to a public code-signing identity.
+```text
+type(scope): subject
+```
 
-### Optional Windows code signing
+Release-producing scopes:
 
-Use one of these approaches:
+- `core`
+- `runtime`
+- `native`
+- `package`
+- `security`
+- `deps`
 
-- `CSC_LINK` and `CSC_KEY_PASSWORD`
-- or `CSC_NAME`
+Example and maintenance scopes do not create npm releases:
 
-Optional:
+- `examples`
+- `renderer`
+- `docs`
+- `ci`
+- `tests`
+- `release`
 
-- `WIN_PUBLISHER_NAME`
+Use `feat(core): ...` for minor releases and `fix(runtime): ...` for patch releases.
+Use `BREAKING CHANGE:` in the footer for major releases.
+
+## Local verification
+
+```powershell
+yarn install --frozen-lockfile
+yarn lint
+yarn build:native
+yarn build:library:package
+yarn validate:library-package
+yarn --cwd release/npm/library-package pack --filename ../the-overlay-check.tgz
+```
 
 ## Notes
 
-- If code signing secrets are missing, the Windows build still runs unsigned. This is expected for anonymous distribution.
-- If `STRATUM_INTEGRITY_PRIVATE_KEY_PEM` is missing, package integrity manifests are still generated but remain unsigned.
-- If `STRATUM_LICENSE_PUBLIC_KEY_PEM` is missing, `LICENSE.pub.pem` is not bundled.
-- The workflow uploads both the Windows app artifacts and the packaged npm outputs.
-
-## Recommended anonymous setup
-
-Add these two secrets first:
-
-- `STRATUM_INTEGRITY_PRIVATE_KEY_PEM`
-- `STRATUM_LICENSE_PUBLIC_KEY_PEM`
-
-Do not add these unless you later decide to abandon anonymity for Windows trust signaling:
-
-- `CSC_LINK`
-- `CSC_KEY_PASSWORD`
-- `WIN_PUBLISHER_NAME`
-
-## Recommended companion docs
-
-- `docs/UNSIGNED_WINDOWS_RELEASE.md`
-- `docs/RELEASE_NOTES_TEMPLATE.md`
-- `docs/RELEASE_CHECKLIST.md`
+- The root `package.json` is private to prevent accidental app/example publishing.
+- The package manager is pinned to `yarn@1.22.22`; `package-lock.json` is intentionally not used.
+- Use `yarn commit` or plain `git commit`; the Git hook routes interactive commits through Commitizen.
+- `semantic-release` publishes from `release/npm/library-package`.
+- `renderer/`, `dist/`, Windows `.exe`, `.blockmap`, and `win-unpacked` artifacts are rejected by `validate:library-package`.

@@ -1,46 +1,41 @@
 # Release Checklist
 
-## Before tagging
+## Before merging
 
-- confirm `STRATUM_INTEGRITY_PRIVATE_KEY_PEM` exists in GitHub Actions secrets
-- confirm `STRATUM_LICENSE_PUBLIC_KEY_PEM` exists in GitHub Actions secrets
-- confirm the release version is updated where needed
+- confirm commits use `type(scope): subject`
+- create commits with `yarn commit` or plain `git commit`, which opens Commitizen through the hook
+- use a release-producing scope only for public library changes
+- keep renderer/demo-only work under `examples` or `renderer`
 - confirm local changes are committed
 
-## Create release
+## Required GitHub secrets
+
+- `NPM_TOKEN`
+
+Optional:
+
+- `STRATUM_INTEGRITY_PRIVATE_KEY_PEM`
+- `STRATUM_LICENSE_PUBLIC_KEY_PEM`
+
+## Validate locally
 
 ```powershell
-git tag vX.Y.Z
-git push origin vX.Y.Z
+yarn install --frozen-lockfile
+yarn lint
+yarn build:native
+yarn build:library:package
+yarn validate:library-package
+yarn --cwd release/npm/library-package pack --filename ../the-overlay-check.tgz
 ```
 
-## Test on main before tagging
+## Publish
 
-```powershell
-git push origin main
-```
+Merge or push a valid release-producing commit to `main`.
 
-Then confirm the `Release Build` workflow finishes successfully before creating the tag.
+The `Library Release` workflow publishes to npm through `semantic-release` only after commitlint, lint, native build, package validation, and pack dry-run checks pass.
 
-## After workflow starts
+## After publishing
 
-- open GitHub Actions
-- open `Release Build`
-- confirm the workflow reaches:
-  - native build
-  - protected npm package build
-  - Windows artifact build
-  - artifact upload
-
-## Before publishing to users
-
-- inspect uploaded workflow artifacts
-- confirm GitHub Release contains expected `.exe`, `.blockmap`, and `.tgz` files
-- paste and edit `docs/RELEASE_NOTES_TEMPLATE.md`
-- include the unsigned Windows warning in the release notes
-
-## User-facing reminders
-
-- tell users to download only from the official GitHub Releases page
-- tell users SmartScreen warnings are expected for unsigned builds
-- do not claim the app is code-signed
+- confirm the npm package version is available on npm
+- inspect the published package files
+- confirm renderer/example artifacts are not included

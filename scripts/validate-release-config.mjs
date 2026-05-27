@@ -1,0 +1,61 @@
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const projectRoot = path.resolve(scriptDir, '..');
+const require = createRequire(import.meta.url);
+const commitlintConfig = require(path.join(projectRoot, 'commitlint.config.cjs'));
+const releaseConfig = require(path.join(projectRoot, 'release.config.cjs'));
+const rootPackage = JSON.parse(await readFile(path.join(projectRoot, 'package.json'), 'utf8'));
+const workflow = await readFile(path.join(projectRoot, '.github', 'workflows', 'release.yml'), 'utf8');
+
+function assert(condition, message) {
+  if (!condition) {
+    throw new Error(message);
+  }
+}
+
+function pluginTuple(pluginName) {
+  return releaseConfig.plugins.find((plugin) => Array.isArray(plugin) && plugin[0] === pluginName);
+}
+
+const scopeEnum = commitlintConfig.rules?.['scope-enum']?.[2] || [];
+for (const requiredScope of ['core', 'runtime', 'native', 'package', 'security', 'deps', 'examples', 'renderer', 'docs', 'ci', 'tests', 'release']) {
+  assert(scopeEnum.includes(requiredScope), `Commitlint scope is missing: ${requiredScope}`);
+}
+
+assert(commitlintConfig.rules?.['scope-empty']?.[0] === 2, 'Commitlint must require an explicit scope.');
+assert(rootPackage.packageManager === 'yarn@1.22.22', 'Package manager must be pinned to Yarn 1.22.22.');
+assert(rootPackage.scripts?.preinstall === 'node scripts/enforce-yarn.mjs', 'preinstall must enforce Yarn usage.');
+assert(rootPackage.scripts?.prepare === 'husky', 'prepare must install Husky hooks.');
+assert(rootPackage.scripts?.commit === 'cz', 'commit script must launch Commitizen.');
+assert(rootPackage.config?.commitizen?.path === 'node_modules/cz-git', 'Commitizen must use the cz-git adapter.');
+assert(!existsSync(path.join(projectRoot, 'package-lock.json')), 'package-lock.json must not exist when Yarn is fixed.');
+assert(releaseConfig.branches?.includes('main'), 'Semantic release must publish from main.');
+assert(releaseConfig.tagFormat === 'v${version}', 'Semantic release must keep v-prefixed npm version tags.');
+
+const npmPlugin = pluginTuple('@semantic-release/npm');
+assert(npmPlugin, 'Semantic release must include @semantic-release/npm.');
+assert(npmPlugin[1]?.pkgRoot === 'release/npm/library-package', 'npm publish must target release/npm/library-package.');
+assert(npmPlugin[1]?.npmPublish === true, 'npm publishing must be enabled for the generated library package.');
+assert(!pluginTuple('@semantic-release/github'), 'GitHub release asset publishing is not part of the library-only release flow.');
+
+assert(workflow.includes('corepack prepare yarn@1.22.22 --activate'), 'Workflow must activate the pinned Yarn version.');
+assert(workflow.includes('cache: yarn'), 'Workflow dependency cache must use Yarn.');
+assert(workflow.includes('yarn install --frozen-lockfile'), 'Workflow must install with the Yarn lockfile.');
+assert(workflow.includes('yarn commitlint:ci'), 'Workflow must lint commit messages before publishing.');
+assert(workflow.includes('yarn lint'), 'Workflow must run project lint checks before publishing.');
+assert(workflow.includes('yarn validate:library-package'), 'Workflow must validate the generated library package.');
+assert(workflow.includes('yarn --cwd release/npm/library-package pack'), 'Workflow must verify package packing with Yarn.');
+assert(workflow.includes('yarn release'), 'Workflow must publish through semantic-release.');
+assert(workflow.includes('NPM_TOKEN'), 'Workflow must require NPM_TOKEN for npm publishing.');
+assert(!workflow.includes('npm ci'), 'Workflow must not install with npm.');
+assert(!workflow.includes('npm run'), 'Workflow must not run project scripts through npm.');
+assert(!workflow.includes('npm run build:win'), 'Workflow must not build Electron Windows artifacts for npm library releases.');
+assert(!workflow.includes('electron-builder'), 'Workflow must not invoke electron-builder for npm library releases.');
+assert(!workflow.includes('softprops/action-gh-release'), 'Workflow must not publish GitHub Release assets for npm library releases.');
+
+console.log('Validated commitlint and library release configuration.');

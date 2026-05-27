@@ -1,29 +1,43 @@
 {
   "name": "the-overlay",
   "version": "0.1.0",
+  "private": true,
+  "description": "Reusable Electron overlay runtime library with an Electron example app.",
+  "packageManager": "yarn@1.22.22",
   "main": "main/index.js",
   "types": "release/npm/library-package/index.d.ts",
   "scripts": {
+    "preinstall": "node scripts/enforce-yarn.mjs",
+    "prepare": "husky",
+    "commit": "cz",
     "dev": "vite",
     "electron": "electron main/index.js",
-    "start": "concurrently -k \"npm run dev\" \"wait-on tcp:3000 && npm run electron\"",
+    "start": "concurrently -k \"yarn dev\" \"wait-on tcp:3000 && yarn electron\"",
     "build": "vite build",
+    "lint": "yarn lint:js && yarn lint:release",
+    "lint:js": "node scripts/lint-js-syntax.mjs",
+    "lint:release": "node scripts/validate-release-config.mjs",
+    "commitlint": "commitlint --from HEAD~1 --to HEAD --verbose",
+    "commitlint:ci": "node scripts/commitlint-ci.mjs",
     "security:generate-integrity-keypair": "node scripts/generate-integrity-keypair.mjs",
     "security:generate-license-keypair": "node scripts/generate-license-keypair.mjs",
     "security:prepare-csc-link": "node scripts/prepare-csc-link.mjs",
     "build:library:package": "node scripts/build-library-package.mjs",
-    "pack:library": "npm run build:library:package && npm pack ./release/npm/library-package",
+    "validate:library-package": "node scripts/validate-library-package.mjs",
+    "pack:library": "yarn build:library:package && yarn --cwd release/npm/library-package pack --filename ../../../the-overlay.tgz",
     "build:main:package": "node scripts/build-main-package.mjs",
     "build:main:runtime-package": "node scripts/build-main-runtime-package.mjs",
-    "build:main:packages": "npm run build:main:package && npm run build:main:runtime-package",
-    "pack:main:package": "npm run build:main:package && npm pack ./release/npm/main-package",
-    "pack:main:runtime-package": "npm run build:main:runtime-package && npm pack ./release/npm/main-runtime-package",
-    "pack:win": "npm run build && electron-builder --config scripts/electron-builder-config.cjs --win --dir --publish never",
-    "build:win": "npm run build && electron-builder --config scripts/electron-builder-config.cjs --win nsis portable --publish never",
-    "build:win:signed": "npm run build && electron-builder --config scripts/electron-builder-config.cjs --win nsis portable --publish never",
-    "build:ch-overlay": "node scripts/ensure-cargo.mjs && cd native/ch-overlay-node && npx --yes @napi-rs/cli@2.18.4 build --platform --release",
-    "build:dxgi-color": "node scripts/ensure-cargo.mjs && cd native/dxgi-color-node && npx --yes @napi-rs/cli@2.18.4 build --platform --release",
-    "build:native": "npm run build:ch-overlay && npm run build:dxgi-color"
+    "build:main:packages": "yarn build:main:package && yarn build:main:runtime-package",
+    "pack:main:package": "yarn build:main:package && yarn --cwd release/npm/main-package pack --filename ../../../the-overlay-main.tgz",
+    "pack:main:runtime-package": "yarn build:main:runtime-package && yarn --cwd release/npm/main-runtime-package pack --filename ../../../the-overlay-main-runtime.tgz",
+    "pack:win": "yarn build && electron-builder --config scripts/electron-builder-config.cjs --win --dir --publish never",
+    "build:win": "yarn build && electron-builder --config scripts/electron-builder-config.cjs --win nsis portable --publish never",
+    "build:win:signed": "yarn build && electron-builder --config scripts/electron-builder-config.cjs --win nsis portable --publish never",
+    "build:ch-overlay": "node scripts/ensure-cargo.mjs && cd native/ch-overlay-node && node ../../node_modules/@napi-rs/cli/scripts/index.js build --platform --release",
+    "build:dxgi-color": "node scripts/ensure-cargo.mjs && cd native/dxgi-color-node && node ../../node_modules/@napi-rs/cli/scripts/index.js build --platform --release",
+    "build:native": "yarn build:ch-overlay && yarn build:dxgi-color",
+    "release": "semantic-release",
+    "release:dry-run": "semantic-release --dry-run"
   },
   "dependencies": {
     "dotenv": "^17.2.3",
@@ -33,14 +47,34 @@
     "react-router-dom": "^6.20.0"
   },
   "devDependencies": {
-    "esbuild": "^0.21.5",
+    "@commitlint/cli": "^19.8.1",
+    "@commitlint/config-conventional": "^19.8.1",
+    "@napi-rs/cli": "2.18.4",
+    "@semantic-release/commit-analyzer": "^13.0.1",
+    "@semantic-release/exec": "^7.1.0",
+    "@semantic-release/npm": "^12.0.2",
+    "@semantic-release/release-notes-generator": "^14.0.3",
     "@vitejs/plugin-react": "^4.2.0",
+    "commitizen": "^4.3.1",
     "concurrently": "^9.2.1",
+    "conventional-changelog-conventionalcommits": "^8.0.0",
+    "cz-git": "^1.13.1",
     "electron": "^28.0.0",
     "electron-builder": "^24.9.0",
+    "esbuild": "^0.21.5",
+    "husky": "^9.1.7",
+    "semantic-release": "^24.2.9",
     "vite": "^5.0.0",
-    "wait-on": "^9.0.3",
-    "@napi-rs/cli": "2.18.4"
+    "wait-on": "^9.0.3"
+  },
+  "engines": {
+    "node": ">=20",
+    "yarn": ">=1.22.22 <2"
+  },
+  "config": {
+    "commitizen": {
+      "path": "node_modules/cz-git"
+    }
   },
   "build": {
     "extends": null

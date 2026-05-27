@@ -80,7 +80,7 @@ overlayCompat.startTracking([{ name: 'Notepad', mode: 'contains' }], (event) => 
 
 ## Notes
 
-- This package ships only the bundled JS bridge. You must ship \`ch-overlay-node\` \`.node\` binaries separately (same paths as the source app) or rebuild them with \`npm run build:ch-overlay\`.
+- This package ships only the bundled JS bridge. You must ship \`ch-overlay-node\` \`.node\` binaries separately (same paths as the source app) or rebuild them with \`yarn build:ch-overlay\`.
 `;
 
 await writeFile(path.join(outDir, 'package.json'), `${JSON.stringify(publishPackage, null, 2)}\n`, 'utf8');

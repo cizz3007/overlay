@@ -135,7 +135,7 @@ Use this checklist when changing tracking, bounds conversion, or renderer hit te
 
 1. Run `cargo test --manifest-path native\ch-overlay\Cargo.toml`.
 2. Run `node --check main\runtime.js`.
-3. Run `npm run build:ch-overlay`.
+3. Run `yarn build:ch-overlay`.
 4. Test on 100% scale single monitor.
 5. Test on 125% or 150% scale single monitor.
 6. Test with two monitors using different scale factors.

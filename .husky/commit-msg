@@ -1,0 +1,3 @@
+#!/usr/bin/env sh
+
+yarn -s commitlint --edit "$1"

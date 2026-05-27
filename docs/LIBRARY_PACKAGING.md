@@ -3,10 +3,54 @@
 ## What changed
 
 - `processTracking()` is the primary public API.
-- `npm run build:library:package` creates a reusable package in `release/npm/library-package`.
+- `yarn build:library:package` creates a reusable package in `release/npm/library-package`.
 - The package exports both `require()` and `import` entry points.
 - Native `.node` binaries are copied into the package so runtime-relative loading still works.
 - `SHA256SUMS.txt` is generated for tamper verification.
+- The repository root package is private. Only `release/npm/library-package` is publishable.
+- The Electron renderer and Windows app build remain examples for local testing; they are not release artifacts.
+
+## Release policy
+
+NPM publishing is controlled by conventional commits and semantic-release.
+The package manager is pinned to `yarn@1.22.22`; use `yarn install --frozen-lockfile` in CI and do not commit `package-lock.json`.
+
+Release-producing scopes:
+
+- `core`
+- `runtime`
+- `native`
+- `package`
+- `security`
+- `deps`
+
+Non-release scopes:
+
+- `examples`
+- `renderer`
+- `docs`
+- `ci`
+- `tests`
+- `release`
+
+Examples:
+
+```text
+feat(core): add overlay startup option
+fix(runtime): preserve preload resolution for packaged apps
+build(package): adjust npm package contents
+docs(release): update npm publishing notes
+```
+
+`docs`, `ci`, `tests`, `renderer`, and `examples` changes can pass CI without creating an npm release.
+
+Commits are created through Commitizen:
+
+```powershell
+yarn commit
+```
+
+Plain `git commit` is also routed through the Commitizen prompt by the Husky hook.
 
 ## Security posture
 
@@ -23,10 +67,10 @@ What is in place:
 
 ## Signed integrity flow
 
-1. Generate a keypair with `npm run security:generate-integrity-keypair`
+1. Generate a keypair with `yarn security:generate-integrity-keypair`
 2. Keep `release/keys/integrity-private.pem` out of distribution
 3. Set `STRATUM_INTEGRITY_PRIVATE_KEY_PATH` to that private key in CI/CD
-4. Run `npm run build:library:package` or `npm run build:main:runtime-package`
+4. Run `yarn build:library:package` or `yarn build:main:runtime-package`
 5. The package will include `INTEGRITY.json` plus `INTEGRITY.pub.pem`
 
 Runtime behavior:
@@ -65,12 +109,14 @@ Recommended CI variables:
 - `CSC_KEY_PASSWORD`: password for that `.pfx`
 - `WIN_PUBLISHER_NAME`: optional comma-separated publisher names
 
-Behavior:
+Behavior for local/example Electron builds:
 
-- `npm run build:win` uses `scripts/electron-builder-config.cjs`
+- `yarn build:win` uses `scripts/electron-builder-config.cjs`
 - `electron-builder` is run with `--publish never`
 - if signing material is present, Electron Builder signs Windows artifacts
 - if signing material is absent, the build still succeeds but remains unsigned
+
+The GitHub Actions release workflow no longer builds or publishes Windows application artifacts.
 
 Practical note:
 
@@ -95,7 +141,8 @@ If you distribute without Windows code signing:
 
 ## Recommended verification
 
-1. Run `npm run build:library:package`
+1. Run `yarn build:library:package`
 2. Inspect `release/npm/library-package/package.json`
-3. Run `npm pack ./release/npm/library-package`
-4. Verify `SHA256SUMS.txt` after packing/unpacking
+3. Run `yarn validate:library-package`
+4. Run `yarn --cwd release/npm/library-package pack --filename ../the-overlay-check.tgz`
+5. Verify `SHA256SUMS.txt` after packing/unpacking

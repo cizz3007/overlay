@@ -128,7 +128,7 @@ startOverlayRuntime({
 ## Notes
 
 - The package uses its own bundled \`preload.cjs\` internally.
-- Window tracking requires \`ch-overlay-node\` native binaries next to your app (build with \`npm run build:ch-overlay\` in the source repo).
+- Window tracking requires \`ch-overlay-node\` native binaries next to your app (build with \`yarn build:ch-overlay\` in the source repo).
 `;
 
 await writeFile(path.join(outDir, 'package.json'), `${JSON.stringify(publishPackage, null, 2)}\n`, 'utf8');
