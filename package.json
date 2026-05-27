@@ -31,6 +31,7 @@
     "pack:main:package": "yarn build:main:package && node scripts/pack-generated-package.mjs release/npm/main-package the-overlay-main.tgz",
     "pack:main:runtime-package": "yarn build:main:runtime-package && node scripts/pack-generated-package.mjs release/npm/main-runtime-package the-overlay-main-runtime.tgz",
     "release:check-history": "node scripts/check-release-history.mjs",
+    "release:ci": "node scripts/run-semantic-release-with-retry.mjs",
     "pack:win": "yarn build && electron-builder --config scripts/electron-builder-config.cjs --win --dir --publish never",
     "build:win": "yarn build && electron-builder --config scripts/electron-builder-config.cjs --win nsis portable --publish never",
     "build:win:signed": "yarn build && electron-builder --config scripts/electron-builder-config.cjs --win nsis portable --publish never",

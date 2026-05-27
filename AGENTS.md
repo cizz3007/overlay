@@ -35,3 +35,6 @@ processTracking({
   process.exitCode = 1;
 });
 ```
+
+# RUST Guideline
+See `.rust-skills/AGENTS.md` for Rust development guidelines.

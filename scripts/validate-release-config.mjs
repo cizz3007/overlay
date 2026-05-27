@@ -36,6 +36,10 @@ assert(
   rootPackage.scripts?.['release:check-history'] === 'node scripts/check-release-history.mjs',
   'release:check-history must validate git tags against npm versions.',
 );
+assert(
+  rootPackage.scripts?.['release:ci'] === 'node scripts/run-semantic-release-with-retry.mjs',
+  'release:ci must run semantic-release through the GitHub tag-push retry wrapper.',
+);
 assert(rootPackage.config?.commitizen?.path === 'node_modules/cz-git', 'Commitizen must use the cz-git adapter.');
 assert(!existsSync(path.join(projectRoot, 'package-lock.json')), 'package-lock.json must not exist when Yarn is fixed.');
 
@@ -88,7 +92,7 @@ assert(!workflow.includes('NPM_CONFIG_PROVENANCE: true'), 'Private repository np
 assert(!workflow.includes('id-token: write'), 'Private repository npm publish must not request OIDC id-token for npm provenance.');
 assert(workflow.includes('Push-Location release\\npm\\library-package'), 'Workflow must pack from the generated library package directory.');
 assert(workflow.includes('yarn pack --filename the-overlay-check.tgz'), 'Workflow must verify package packing with Yarn.');
-assert(workflow.includes('yarn release'), 'Workflow must publish through semantic-release.');
+assert(workflow.includes('yarn release:ci'), 'Workflow must publish through the semantic-release CI wrapper.');
 assert(workflow.includes('NPM_TOKEN'), 'Workflow must require NPM_TOKEN for npm publishing.');
 assert(!workflow.includes('npm ci'), 'Workflow must not install with npm.');
 assert(!workflow.includes('npm run'), 'Workflow must not run project scripts through npm.');

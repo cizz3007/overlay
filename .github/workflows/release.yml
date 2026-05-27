@@ -239,4 +239,4 @@ jobs:
           Write-Host "provenance disabled because npm only supports GitHub Actions provenance from public source repositories"
           Write-Host "::endgroup::"
 
-          yarn release --debug
+          yarn release:ci
