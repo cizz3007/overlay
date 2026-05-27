@@ -59,6 +59,14 @@ assert(workflow.includes('yarn install --frozen-lockfile'), 'Workflow must insta
 assert(workflow.includes('yarn commitlint:ci'), 'Workflow must lint commit messages before publishing.');
 assert(workflow.includes('yarn lint'), 'Workflow must run project lint checks before publishing.');
 assert(workflow.includes('yarn validate:library-package'), 'Workflow must validate the generated library package.');
+assert(workflow.includes('::group::GitHub context'), 'Workflow must log GitHub context.');
+assert(workflow.includes('::group::Commitlint range'), 'Workflow must log commitlint range inputs.');
+assert(workflow.includes('::group::Native artifacts'), 'Workflow must log native artifacts.');
+assert(workflow.includes('::group::Generated package summary'), 'Workflow must log generated package contents.');
+assert(workflow.includes('::group::Pack verification'), 'Workflow must log pack verification details.');
+assert(workflow.includes('::group::NPM authentication'), 'Workflow must log npm authentication details.');
+assert(workflow.includes('::group::Publish context'), 'Workflow must log npm publish context.');
+assert(workflow.includes('npm whoami --registry https://registry.npmjs.org/'), 'Workflow must verify npm authentication before semantic-release.');
 assert(workflow.includes('Push-Location release\\npm\\library-package'), 'Workflow must pack from the generated library package directory.');
 assert(workflow.includes('yarn pack --filename the-overlay-check.tgz'), 'Workflow must verify package packing with Yarn.');
 assert(workflow.includes('yarn release'), 'Workflow must publish through semantic-release.');

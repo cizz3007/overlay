@@ -20,7 +20,8 @@ The workflow does not build Electron installers and does not publish GitHub Rele
 8. builds `release/npm/library-package`
 9. validates that only the core library package is publishable
 10. packs the generated package with Yarn to verify package contents
-11. publishes to npm with `semantic-release` only on `main` push
+11. verifies npm authentication with `npm whoami`
+12. publishes to npm with `semantic-release` only on `main` push
 
 ## Required secrets
 
@@ -29,6 +30,9 @@ The workflow does not build Electron installers and does not publish GitHub Rele
 - `NPM_TOKEN`
 
 Use an npm automation token with permission to publish `the-overlay`.
+Add it in GitHub as `Settings > Secrets and variables > Actions > New repository secret` with the exact name `NPM_TOKEN`.
+
+If `Verify npm authentication` fails, the token is missing, expired, or does not have publish permission for the npm package.
 
 ### For signed integrity manifests
 

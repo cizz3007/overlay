@@ -25,6 +25,25 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Log workflow context
+        shell: pwsh
+        run: |
+          Write-Host "::group::GitHub context"
+          Write-Host "event_name=${{ github.event_name }}"
+          Write-Host "ref=${{ github.ref }}"
+          Write-Host "sha=${{ github.sha }}"
+          Write-Host "actor=${{ github.actor }}"
+          Write-Host "workspace=$env:GITHUB_WORKSPACE"
+          Write-Host "runner_os=$env:RUNNER_OS"
+          Write-Host "runner_arch=$env:RUNNER_ARCH"
+          Write-Host "::endgroup::"
+
+          Write-Host "::group::Git state"
+          git status --short --branch
+          git log --oneline --decorate -5
+          git remote -v
+          Write-Host "::endgroup::"
+
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
@@ -33,24 +52,70 @@ jobs:
           registry-url: https://registry.npmjs.org
 
       - name: Enable Yarn
+        shell: pwsh
         run: |
           corepack enable
           corepack prepare yarn@1.22.22 --activate
 
+          Write-Host "::group::Tool versions"
+          node --version
+          yarn --version
+          git --version
+          Write-Host "::endgroup::"
+
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Log Rust versions
+        shell: pwsh
+        run: |
+          Write-Host "::group::Rust toolchain"
+          rustc --version
+          cargo --version
+          Write-Host "::endgroup::"
+
       - name: Install dependencies
-        run: yarn install --frozen-lockfile
+        shell: pwsh
+        run: |
+          Write-Host "::group::Dependency install"
+          yarn install --frozen-lockfile
+          Write-Host "::endgroup::"
 
       - name: Lint commit messages
-        run: yarn commitlint:ci
+        shell: pwsh
+        run: |
+          Write-Host "::group::Commitlint range"
+          Write-Host "GITHUB_EVENT_NAME=$env:GITHUB_EVENT_NAME"
+          Write-Host "GITHUB_BASE_REF=$env:GITHUB_BASE_REF"
+          Write-Host "GITHUB_SHA=$env:GITHUB_SHA"
+          if (Test-Path -LiteralPath $env:GITHUB_EVENT_PATH) {
+            $event = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
+            Write-Host "event.before=$($event.before)"
+            Write-Host "event.pull_request.base.ref=$($event.pull_request.base.ref)"
+          }
+          Write-Host "::endgroup::"
+
+          yarn commitlint:ci
 
       - name: Lint project rules
-        run: yarn lint
+        shell: pwsh
+        run: |
+          Write-Host "::group::Project lint"
+          yarn lint
+          Write-Host "::endgroup::"
 
       - name: Build native modules
-        run: yarn build:native
+        shell: pwsh
+        run: |
+          Write-Host "::group::Native build"
+          yarn build:native
+          Write-Host "::endgroup::"
+
+          Write-Host "::group::Native artifacts"
+          Get-ChildItem -LiteralPath native -Recurse -Filter *.node |
+            Select-Object FullName, Length, LastWriteTime |
+            Format-Table -AutoSize
+          Write-Host "::endgroup::"
 
       - name: Prepare package signing keys
         shell: pwsh
@@ -58,6 +123,11 @@ jobs:
           STRATUM_INTEGRITY_PRIVATE_KEY_PEM: ${{ secrets.STRATUM_INTEGRITY_PRIVATE_KEY_PEM }}
           STRATUM_LICENSE_PUBLIC_KEY_PEM: ${{ secrets.STRATUM_LICENSE_PUBLIC_KEY_PEM }}
         run: |
+          Write-Host "::group::Package signing key presence"
+          Write-Host "STRATUM_INTEGRITY_PRIVATE_KEY_PEM present=$(-not [string]::IsNullOrWhiteSpace($env:STRATUM_INTEGRITY_PRIVATE_KEY_PEM))"
+          Write-Host "STRATUM_LICENSE_PUBLIC_KEY_PEM present=$(-not [string]::IsNullOrWhiteSpace($env:STRATUM_LICENSE_PUBLIC_KEY_PEM))"
+          Write-Host "::endgroup::"
+
           New-Item -ItemType Directory -Force -Path release\keys | Out-Null
 
           if (-not [string]::IsNullOrWhiteSpace($env:STRATUM_INTEGRITY_PRIVATE_KEY_PEM)) {
@@ -71,10 +141,26 @@ jobs:
           }
 
       - name: Build library package
-        run: yarn build:library:package
+        shell: pwsh
+        run: |
+          Write-Host "::group::Build library package"
+          yarn build:library:package
+          Write-Host "::endgroup::"
+
+          Write-Host "::group::Generated package summary"
+          Get-Content -LiteralPath release\npm\library-package\package.json
+          Get-ChildItem -LiteralPath release\npm\library-package -Recurse |
+            Where-Object { -not $_.PSIsContainer } |
+            Select-Object FullName, Length |
+            Format-Table -AutoSize
+          Write-Host "::endgroup::"
 
       - name: Validate library package
-        run: yarn validate:library-package
+        shell: pwsh
+        run: |
+          Write-Host "::group::Validate library package"
+          yarn validate:library-package
+          Write-Host "::endgroup::"
 
       - name: Verify package contents
         shell: pwsh
@@ -82,8 +168,14 @@ jobs:
           $exitCode = 0
           Push-Location release\npm\library-package
           try {
+            Write-Host "::group::Pack verification"
+            Write-Host "pack_cwd=$(Get-Location)"
             yarn pack --filename the-overlay-check.tgz
             $exitCode = $LASTEXITCODE
+            if (Test-Path -LiteralPath the-overlay-check.tgz) {
+              Get-Item -LiteralPath the-overlay-check.tgz | Select-Object FullName, Length, LastWriteTime | Format-List
+            }
+            Write-Host "::endgroup::"
           } finally {
             Remove-Item -LiteralPath the-overlay-check.tgz -ErrorAction SilentlyContinue
             Pop-Location
@@ -99,6 +191,30 @@ jobs:
           path: release/npm/library-package/**
           if-no-files-found: error
 
+      - name: Verify npm authentication
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        shell: pwsh
+        run: |
+          Write-Host "::group::NPM authentication"
+          Write-Host "registry=https://registry.npmjs.org/"
+          Write-Host "NPM_TOKEN present=$(-not [string]::IsNullOrWhiteSpace($env:NPM_TOKEN))"
+
+          if ([string]::IsNullOrWhiteSpace($env:NPM_TOKEN)) {
+            Write-Error "NPM_TOKEN is missing. Add an npm publish token as the GitHub Actions repository secret named NPM_TOKEN."
+            exit 1
+          }
+
+          npm whoami --registry https://registry.npmjs.org/
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "NPM_TOKEN is invalid, expired, or does not have permission to publish to https://registry.npmjs.org/."
+            exit $LASTEXITCODE
+          }
+
+          Write-Host "::endgroup::"
+
       - name: Publish npm package
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
@@ -106,4 +222,13 @@ jobs:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_CONFIG_PROVENANCE: true
-        run: yarn release
+        shell: pwsh
+        run: |
+          Write-Host "::group::Publish context"
+          Write-Host "ref=${{ github.ref }}"
+          Write-Host "sha=${{ github.sha }}"
+          Write-Host "NPM_TOKEN present=$(-not [string]::IsNullOrWhiteSpace($env:NPM_TOKEN))"
+          Write-Host "NPM_CONFIG_PROVENANCE=$env:NPM_CONFIG_PROVENANCE"
+          Write-Host "::endgroup::"
+
+          yarn release --debug
