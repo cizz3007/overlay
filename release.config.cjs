@@ -44,7 +44,8 @@ module.exports = {
     [
       '@semantic-release/exec',
       {
-        prepareCmd: 'yarn build:library:package && yarn validate:library-package',
+        verifyConditionsCmd: 'yarn build:library:package && yarn validate:library-package',
+        prepareCmd: 'node scripts/build-release-library-package.mjs ${nextRelease.version}',
       },
     ],
     [

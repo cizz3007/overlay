@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -8,11 +9,21 @@ const projectRoot = path.resolve(scriptDir, '..');
 const rootPackage = JSON.parse(await readFile(path.join(projectRoot, 'package.json'), 'utf8'));
 const packageDir = path.join(projectRoot, 'release', 'npm', 'library-package');
 const packagePath = path.join(packageDir, 'package.json');
+const expectedVersion = readFlag('--expected-version') || process.env.THE_OVERLAY_EXPECTED_LIBRARY_VERSION || null;
 
 function assert(condition, message) {
   if (!condition) {
     throw new Error(message);
   }
+}
+
+function readFlag(name) {
+  const index = process.argv.indexOf(name);
+  if (index === -1) {
+    return null;
+  }
+
+  return process.argv[index + 1] || null;
 }
 
 async function collectFiles(dir, baseDir = dir) {
@@ -41,8 +52,10 @@ assert(existsSync(packagePath), 'Library package has not been built. Run yarn bu
 const publishPackage = JSON.parse(await readFile(packagePath, 'utf8'));
 const files = await collectFiles(packageDir);
 const fileSet = new Set(files);
+const requiredVersion = expectedVersion || rootPackage.version;
 
 assert(publishPackage.name === rootPackage.name, 'Generated package name must match the public library name.');
+assert(publishPackage.version === requiredVersion, `Generated package version must be ${requiredVersion}.`);
 assert(publishPackage.private !== true, 'Generated library package must be publishable.');
 assert(publishPackage.type === 'commonjs', 'Generated package must keep CommonJS as the default for bundled runtime .js files.');
 assert(publishPackage.main === './index.cjs', 'Generated package must expose a CommonJS entry.');
@@ -102,4 +115,36 @@ for (const file of files) {
   assert(!forbidden, `Forbidden app/example artifact included in library package: ${file}`);
 }
 
-console.log(`Validated library package contents (${files.length} files).`);
+const integrityPath = path.join(packageDir, 'INTEGRITY.json');
+const integrityManifest = JSON.parse(await readFile(integrityPath, 'utf8'));
+assert(integrityManifest.version === 1, 'Integrity manifest version must be 1.');
+assert(integrityManifest.algorithm === 'sha256', 'Integrity manifest must use sha256.');
+assert(integrityManifest.files && typeof integrityManifest.files === 'object', 'Integrity manifest must list files.');
+
+const sha256Sums = await readFile(path.join(packageDir, 'SHA256SUMS.txt'), 'utf8');
+const sha256SumSet = new Set(
+  sha256Sums
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean),
+);
+
+for (const [relativeFile, expectedHash] of Object.entries(integrityManifest.files)) {
+  assert(fileSet.has(relativeFile), `Integrity manifest references a missing package file: ${relativeFile}`);
+
+  const absoluteFile = path.resolve(packageDir, ...relativeFile.split('/'));
+  assert(
+    absoluteFile.startsWith(`${packageDir}${path.sep}`),
+    `Integrity manifest references a file outside the package: ${relativeFile}`,
+  );
+
+  const content = await readFile(absoluteFile);
+  const actualHash = createHash('sha256').update(content).digest('hex');
+  assert(actualHash === expectedHash, `Integrity hash mismatch for ${relativeFile}. Rebuild the library package.`);
+  assert(
+    sha256SumSet.has(`${expectedHash}  ${relativeFile}`),
+    `SHA256SUMS.txt is missing the integrity entry for ${relativeFile}.`,
+  );
+}
+
+console.log(`Validated library package ${publishPackage.name}@${publishPackage.version} (${files.length} files).`);

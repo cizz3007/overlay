@@ -12,7 +12,20 @@ const rootPackagePath = path.join(projectRoot, 'package.json');
 const rootPackage = JSON.parse(await readFile(rootPackagePath, 'utf8'));
 
 const publicPackageName = rootPackage.name || 'the-overlay';
-const version = rootPackage.version || '0.0.0';
+const version = resolvePackageVersion();
+
+function resolvePackageVersion() {
+  const requestedVersion = process.argv[2] || process.env.THE_OVERLAY_LIBRARY_VERSION;
+  const resolvedVersion = requestedVersion || rootPackage.version || '0.0.0';
+  const semverPattern =
+    /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+  if (!semverPattern.test(resolvedVersion)) {
+    throw new Error(`Invalid library package version: ${resolvedVersion}`);
+  }
+
+  return resolvedVersion;
+}
 
 const runtimeEntries = [
   {
@@ -294,7 +307,7 @@ async function collectFiles(dir, baseDir = dir) {
       continue;
     }
 
-    files.push(path.relative(baseDir, absolutePath));
+    files.push(path.relative(baseDir, absolutePath).replace(/\\/g, '/'));
   }
 
   return files.sort();
@@ -388,4 +401,4 @@ await writeFile(
 );
 await writeFile(path.join(outDir, 'SHA256SUMS.txt'), `${checksums.join('\n')}\n`, 'utf8');
 
-console.log(`Created library package at ${outDir}`);
+console.log(`Created library package ${publicPackageName}@${version} at ${outDir}`);

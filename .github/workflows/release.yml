@@ -190,6 +190,14 @@ jobs:
           path: release/npm/library-package/**
           if-no-files-found: error
 
+      - name: Check release history
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        run: |
+          Write-Host "::group::Release history"
+          yarn release:check-history
+          Write-Host "::endgroup::"
+
       - name: Verify npm authentication
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:

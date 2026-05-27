@@ -32,6 +32,10 @@ assert(rootPackage.packageManager === 'yarn@1.22.22', 'Package manager must be p
 assert(rootPackage.scripts?.preinstall === 'node scripts/enforce-yarn.mjs', 'preinstall must enforce Yarn usage.');
 assert(rootPackage.scripts?.prepare === 'husky', 'prepare must install Husky hooks.');
 assert(rootPackage.scripts?.commit === 'node scripts/commitizen.mjs', 'commit script must launch Commitizen through the wrapper.');
+assert(
+  rootPackage.scripts?.['release:check-history'] === 'node scripts/check-release-history.mjs',
+  'release:check-history must validate git tags against npm versions.',
+);
 assert(rootPackage.config?.commitizen?.path === 'node_modules/cz-git', 'Commitizen must use the cz-git adapter.');
 assert(!existsSync(path.join(projectRoot, 'package-lock.json')), 'package-lock.json must not exist when Yarn is fixed.');
 
@@ -46,6 +50,17 @@ for (const scriptName of ['pack:library', 'pack:main:package', 'pack:main:runtim
 
 assert(releaseConfig.branches?.includes('main'), 'Semantic release must publish from main.');
 assert(releaseConfig.tagFormat === 'v${version}', 'Semantic release must keep v-prefixed npm version tags.');
+
+const execPlugin = pluginTuple('@semantic-release/exec');
+assert(execPlugin, 'Semantic release must include @semantic-release/exec.');
+assert(
+  execPlugin[1]?.verifyConditionsCmd === 'yarn build:library:package && yarn validate:library-package',
+  'Semantic release verifyConditions must prebuild and validate the generated package before npm auth checks.',
+);
+assert(
+  execPlugin[1]?.prepareCmd === 'node scripts/build-release-library-package.mjs ${nextRelease.version}',
+  'Semantic release prepare must build the package with the computed release version.',
+);
 
 const npmPlugin = pluginTuple('@semantic-release/npm');
 assert(npmPlugin, 'Semantic release must include @semantic-release/npm.');
@@ -67,6 +82,7 @@ assert(workflow.includes('::group::Pack verification'), 'Workflow must log pack 
 assert(workflow.includes('::group::NPM authentication'), 'Workflow must log npm authentication details.');
 assert(workflow.includes('::group::Publish context'), 'Workflow must log npm publish context.');
 assert(workflow.includes('npm whoami --registry https://registry.npmjs.org/'), 'Workflow must verify npm authentication before semantic-release.');
+assert(workflow.includes('yarn release:check-history'), 'Workflow must block stale git release tags before publishing.');
 assert(workflow.includes('NPM_CONFIG_PROVENANCE: false'), 'Private repository npm publish must disable provenance.');
 assert(!workflow.includes('NPM_CONFIG_PROVENANCE: true'), 'Private repository npm publish must not enable provenance.');
 assert(!workflow.includes('id-token: write'), 'Private repository npm publish must not request OIDC id-token for npm provenance.');
