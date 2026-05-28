@@ -197,50 +197,6 @@ declare const _default: {
 export default _default;
 `;
 
-const readme = `# ${publicPackageName}
-
-Electron overlay runtime packaged as a reusable library.
-
-## Install
-
-\`\`\`bash
-npm install ${publicPackageName}
-\`\`\`
-
-## Usage
-
-\`\`\`js
-import path from 'node:path';
-import { processTracking } from '${publicPackageName}';
-
-await processTracking({
-  envPath: path.join(process.cwd(), '.env'),
-  renderer: {
-    devServerUrl: 'http://localhost:3000',
-    distIndexPath: path.join(process.cwd(), 'dist', 'index.html'),
-    controlRoute: 'main',
-    overlayRoute: 'overlay',
-  },
-  targets: [
-    { name: 'Notepad', mode: 'contains' },
-  ],
-});
-\`\`\`
-
-## Distribution Notes
-
-- The package ships minified CommonJS runtime files plus an ESM entry wrapper.
-- Native Windows bindings are included under \`native/\`.
-- \`INTEGRITY.json\` is verified automatically by the runtime when present.
-- Optional signed license tokens can be verified with a bundled or injected public key.
-- \`SHA256SUMS.txt\` can be used for manual verification after packing.
-- Do not embed long-lived secrets in client bundles. Use external secret delivery or a server-side licensing check.
-
-## Limits
-
-Client-side obfuscation raises effort, but it does not make reverse engineering impossible. Pair this package with code signing, server-side checks, and per-release key rotation when the threat model justifies it.
-`;
-
 const publishPackage = {
   name: publicPackageName,
   version,
@@ -268,7 +224,6 @@ const publishPackage = {
     'INTEGRITY.json',
     'INTEGRITY.pub.pem',
     'LICENSE.pub.pem',
-    'README.md',
     'SHA256SUMS.txt',
   ],
   os: ['win32'],
@@ -293,7 +248,6 @@ const publishPackage = {
 await writeFile(path.join(outDir, 'index.cjs'), cjsEntry, 'utf8');
 await writeFile(path.join(outDir, 'index.mjs'), esmEntry, 'utf8');
 await writeFile(path.join(outDir, 'index.d.ts'), typeDefs, 'utf8');
-await writeFile(path.join(outDir, 'README.md'), readme, 'utf8');
 await writeFile(path.join(outDir, 'package.json'), `${JSON.stringify(publishPackage, null, 2)}\n`, 'utf8');
 
 async function collectFiles(dir, baseDir = dir) {

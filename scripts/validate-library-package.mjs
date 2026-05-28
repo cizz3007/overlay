@@ -64,6 +64,7 @@ assert(publishPackage.types === './index.d.ts', 'Generated package must expose T
 assert(publishPackage.exports?.['.']?.require === './index.cjs', 'Package exports must include the CJS entry.');
 assert(publishPackage.exports?.['.']?.import === './index.mjs', 'Package exports must include the ESM entry.');
 assert(publishPackage.exports?.['.']?.types === './index.d.ts', 'Package exports must include types.');
+assert(!publishPackage.files?.includes('README.md'), 'README.md must not be published with the runtime package.');
 assert(publishPackage.peerDependencies?.electron, 'Electron must remain a peer dependency of the library package.');
 assert(!publishPackage.dependencies?.react, 'Renderer dependencies must not be bundled as runtime library dependencies.');
 assert(!publishPackage.dependencies?.['react-dom'], 'Renderer dependencies must not be bundled as runtime library dependencies.');
@@ -85,21 +86,39 @@ for (const requiredFile of [
   'native/dxgi-color-node/index.d.ts',
   'INTEGRITY.json',
   'SHA256SUMS.txt',
-  'README.md',
 ]) {
   assert(fileSet.has(requiredFile), `Missing required library package file: ${requiredFile}`);
 }
 
+const allowedFilePatterns = [
+  /^index\.(?:cjs|mjs|d\.ts)$/,
+  /^package\.json$/,
+  /^main\/(?:runtime|preload|ch-overlay-bridge|dxgi-color-bridge|integrity|license)\.js$/,
+  /^native\/(?:ch-overlay-node|dxgi-color-node)\/(?:index\.js|index\.d\.ts|package\.json|[^/]+\.node)$/,
+  /^INTEGRITY\.json$/,
+  /^INTEGRITY\.pub\.pem$/,
+  /^LICENSE\.pub\.pem$/,
+  /^SHA256SUMS\.txt$/,
+];
+
+for (const file of files) {
+  assert(
+    allowedFilePatterns.some((pattern) => pattern.test(file)),
+    `Unexpected non-runtime file included in library package: ${file}`,
+  );
+}
+
 assert(
-  files.some((file) => /^native\/ch-overlay-node\/.+\.node$/.test(file)),
+  files.some((file) => /^native\/ch-overlay-node\/[^/]+\.node$/.test(file)),
   'Missing ch-overlay native .node binding in the library package.',
 );
 assert(
-  files.some((file) => /^native\/dxgi-color-node\/.+\.node$/.test(file)),
+  files.some((file) => /^native\/dxgi-color-node\/[^/]+\.node$/.test(file)),
   'Missing dxgi-color native .node binding in the library package.',
 );
 
 const forbiddenPatterns = [
+  /^README\.md$/,
   /^renderer\//,
   /^dist\//,
   /^win-unpacked\//,
