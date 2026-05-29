@@ -129,10 +129,42 @@ export interface OverlayRendererOptions {
   overlayRoute?: string;
 }
 
+export type OverlayVisibilityMode = 'auto' | 'controlled';
+
+export interface OverlayVisibilityState {
+  mode: OverlayVisibilityMode;
+  visible: boolean;
+  userIntent: boolean;
+  targetActive: boolean;
+  gameActive: boolean;
+  runtimeWindowActive: boolean;
+  effectiveVisible: boolean;
+  exists: boolean;
+  overlayReady: boolean;
+  inputMode: boolean;
+  overlayMouseIgnored: boolean;
+}
+
+export interface OverlayVisibilityOptions {
+  mode?: OverlayVisibilityMode;
+  initialUserIntent?: boolean;
+  canShow?: (
+    state: OverlayVisibilityState,
+    reason?: string,
+    event?: unknown,
+  ) => boolean;
+  canHide?: (
+    state: OverlayVisibilityState,
+    reason?: string,
+    event?: unknown,
+  ) => boolean;
+}
+
 export interface OverlayRuntimeOptions {
   envPath?: string;
   targets?: OverlayTarget[];
   renderer?: OverlayRendererOptions;
+  visibility?: OverlayVisibilityOptions;
   interactionGraceMs?: number;
   controlWindowTitle?: string;
   controlWindowOptions?: Record<string, unknown>;
@@ -161,31 +193,35 @@ export interface OverlayRuntimeOptions {
   };
 }
 
-export interface OverlayRuntimeHandle {
-  start(): Promise<{
-    controlWindow: unknown;
-    overlayWindow: unknown;
-    trackingReady: boolean;
-    dxgiColorReady: boolean;
-    preloadPath: string;
-  }>;
-  getWindows(): {
-    controlWindow: unknown;
-    overlayWindow: unknown;
-  };
-  getPreloadPath(): string;
-}
-
-export declare const DEFAULT_INTERACTION_GRACE_MS: number;
-export declare function createOverlayRuntime(options?: OverlayRuntimeOptions): OverlayRuntimeHandle;
-export declare function resolvePreloadPath(): string;
-export declare function processTracking(options?: OverlayRuntimeOptions): Promise<{
+export interface OverlayRuntimeStartResult {
   controlWindow: unknown;
   overlayWindow: unknown;
   trackingReady: boolean;
   dxgiColorReady: boolean;
   preloadPath: string;
-}>;
+  getOverlayState(): OverlayVisibilityState;
+  setOverlayVisibilityIntent(visible: boolean): OverlayVisibilityState;
+  toggleOverlayVisibility(): OverlayVisibilityState;
+  forceFocusOverlay(): boolean;
+}
+
+export interface OverlayRuntimeHandle {
+  start(): Promise<OverlayRuntimeStartResult>;
+  getWindows(): {
+    controlWindow: unknown;
+    overlayWindow: unknown;
+  };
+  getPreloadPath(): string;
+  getOverlayState(): OverlayVisibilityState;
+  setOverlayVisibilityIntent(visible: boolean): OverlayVisibilityState;
+  toggleOverlayVisibility(): OverlayVisibilityState;
+  forceFocusOverlay(): boolean;
+}
+
+export declare const DEFAULT_INTERACTION_GRACE_MS: number;
+export declare function createOverlayRuntime(options?: OverlayRuntimeOptions): OverlayRuntimeHandle;
+export declare function resolvePreloadPath(): string;
+export declare function processTracking(options?: OverlayRuntimeOptions): Promise<OverlayRuntimeStartResult>;
 
 declare const _default: {
   DEFAULT_INTERACTION_GRACE_MS: typeof DEFAULT_INTERACTION_GRACE_MS;

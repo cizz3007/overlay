@@ -90,6 +90,57 @@ for (const requiredFile of [
   assert(fileSet.has(requiredFile), `Missing required library package file: ${requiredFile}`);
 }
 
+const runtimeSource = await readFile(path.join(packageDir, 'main', 'runtime.js'), 'utf8');
+const preloadSource = await readFile(path.join(packageDir, 'main', 'preload.js'), 'utf8');
+const typeDefinitions = await readFile(path.join(packageDir, 'index.d.ts'), 'utf8');
+
+for (const requiredRuntimeString of [
+  'overlay:visibility:get-state',
+  'overlay:visibility:get-compat-state',
+  'overlay:visibility:set-user-intent',
+  'overlay:visibility:toggle-user-intent',
+  'overlay:visibility:notify-target-active',
+  'overlay:visibility:force-focus-overlay',
+  'overlay:visibility-state',
+  'iride:overlay-visibility',
+  'iride:game-active',
+]) {
+  assert(
+    runtimeSource.includes(requiredRuntimeString),
+    `Generated runtime is missing visibility contract string: ${requiredRuntimeString}`,
+  );
+}
+
+for (const requiredPreloadString of [
+  'notifyGameState',
+  'getOverlayState',
+  'toggleOverlayVisibility',
+  'forceFocusOverlay',
+  'visibility',
+  'setUserIntent',
+  'toggleUserIntent',
+  'onChange',
+]) {
+  assert(
+    preloadSource.includes(requiredPreloadString),
+    `Generated preload is missing visibility bridge string: ${requiredPreloadString}`,
+  );
+}
+
+for (const requiredTypeString of [
+  'OverlayVisibilityOptions',
+  'OverlayVisibilityState',
+  'visibility?: OverlayVisibilityOptions',
+  'setOverlayVisibilityIntent',
+  'toggleOverlayVisibility',
+  'forceFocusOverlay',
+]) {
+  assert(
+    typeDefinitions.includes(requiredTypeString),
+    `Generated type definitions are missing visibility API: ${requiredTypeString}`,
+  );
+}
+
 const allowedFilePatterns = [
   /^index\.(?:cjs|mjs|d\.ts)$/,
   /^package\.json$/,

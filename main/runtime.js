@@ -46,6 +46,17 @@ function resolveRendererOptions(renderer = {}) {
   };
 }
 
+function resolveVisibilityOptions(visibility = {}) {
+  const mode = visibility.mode === 'controlled' ? 'controlled' : 'auto';
+
+  return {
+    mode,
+    initialUserIntent: visibility.initialUserIntent === true,
+    canShow: typeof visibility.canShow === 'function' ? visibility.canShow : null,
+    canHide: typeof visibility.canHide === 'function' ? visibility.canHide : null,
+  };
+}
+
 function normalizeInteger(value, fallback = 0) {
   const numericValue = Number(value);
   if (!Number.isFinite(numericValue)) {
@@ -80,6 +91,7 @@ function createOverlayRuntime(userOptions = {}) {
     integrityPublicKey: userOptions.integrityPublicKey,
     integrityManifestPath: userOptions.integrityManifestPath,
     license: userOptions.license ?? null,
+    visibility: resolveVisibilityOptions(userOptions.visibility),
   };
 
   const preloadPath = resolvePreloadPath();
@@ -88,6 +100,8 @@ function createOverlayRuntime(userOptions = {}) {
     controlWindow: null,
     overlayReady: false,
     pendingBounds: null,
+    pendingShow: false,
+    lastBounds: null,
     inputMode: false,
     trackingStarted: false,
     overlayMouseIgnored: true,
@@ -95,10 +109,96 @@ function createOverlayRuntime(userOptions = {}) {
     startPromise: null,
     trackingEnabled: false,
     dxgiColorEnabled: false,
+    userIntent: options.visibility.initialUserIntent,
+    targetActive: false,
+    runtimeWindowActive: false,
+    focusedRuntimeWindowIds: new Set(),
   };
 
   function armInteractionGrace() {
     state.interactionGraceUntil = Date.now() + options.interactionGraceMs;
+  }
+
+  function isOverlayAvailable() {
+    return !!state.overlayWindow && !state.overlayWindow.isDestroyed();
+  }
+
+  function defaultCanShow() {
+    if (options.visibility.mode === 'controlled') {
+      return state.userIntent && (state.targetActive || state.runtimeWindowActive);
+    }
+
+    return true;
+  }
+
+  function getOverlayState() {
+    const overlayAvailable = isOverlayAvailable();
+    const actualVisible = overlayAvailable ? state.overlayWindow.isVisible() : false;
+
+    return {
+      mode: options.visibility.mode,
+      visible: actualVisible,
+      userIntent: state.userIntent,
+      targetActive: state.targetActive,
+      gameActive: state.targetActive,
+      runtimeWindowActive: state.runtimeWindowActive,
+      effectiveVisible: actualVisible,
+      exists: overlayAvailable,
+      overlayReady: state.overlayReady,
+      inputMode: state.inputMode,
+      overlayMouseIgnored: state.overlayMouseIgnored,
+    };
+  }
+
+  function getCompatOverlayState() {
+    return {
+      ...getOverlayState(),
+      visible: state.userIntent,
+      effectiveVisible: isOverlayAvailable() ? state.overlayWindow.isVisible() : false,
+    };
+  }
+
+  function callVisibilityCallback(callback, fallback, reason, event) {
+    if (!callback) {
+      return fallback;
+    }
+
+    try {
+      return callback(getOverlayState(), reason, event) !== false && fallback;
+    } catch (error) {
+      console.warn('[CH-OVERLAY] visibility callback failed:', error);
+      return fallback;
+    }
+  }
+
+  function canShowOverlay(reason, event) {
+    return callVisibilityCallback(options.visibility.canShow, defaultCanShow(), reason, event);
+  }
+
+  function canHideOverlay(reason, event) {
+    const fallback = options.visibility.mode === 'controlled' ? !canShowOverlay(reason, event) : true;
+    return callVisibilityCallback(options.visibility.canHide, fallback, reason, event);
+  }
+
+  function sendRuntimeEvent(payload) {
+    for (const window of [state.controlWindow, state.overlayWindow]) {
+      if (!window || window.isDestroyed() || window.webContents.isDestroyed()) {
+        continue;
+      }
+
+      window.webContents.send('stratum:event', payload);
+    }
+  }
+
+  function broadcastVisibilityState(reason) {
+    const overlayState = getOverlayState();
+    sendRuntimeEvent({
+      type: 'overlay:visibility-state',
+      reason,
+      state: overlayState,
+    });
+    sendRuntimeEvent({ type: 'iride:overlay-visibility', visible: state.userIntent });
+    sendRuntimeEvent({ type: 'iride:game-active', active: state.targetActive });
   }
 
   function loadRendererRoute(window, route) {
@@ -246,46 +346,187 @@ function createOverlayRuntime(userOptions = {}) {
     return pointConvertedRect || fallbackPhysicalRect(physicalRect);
   }
 
-  function applyOverlayBounds(bounds) {
-    if (!state.overlayWindow || state.overlayWindow.isDestroyed()) {
-      return;
+  function applyLastBounds() {
+    if (!isOverlayAvailable() || !state.overlayReady || !state.lastBounds) {
+      return false;
+    }
+
+    state.overlayWindow.setBounds(state.lastBounds, false);
+    return true;
+  }
+
+  function applyFallbackBounds() {
+    if (!isOverlayAvailable()) {
+      return false;
+    }
+
+    const currentBounds = state.overlayWindow.getBounds();
+    if (currentBounds.width > 32 && currentBounds.height > 32) {
+      return false;
+    }
+
+    const cursorPoint = screen.getCursorScreenPoint();
+    const display = screen.getDisplayNearestPoint(cursorPoint);
+    state.overlayWindow.setBounds(display.bounds, false);
+    return true;
+  }
+
+  function showOverlay(reason, event) {
+    if (!isOverlayAvailable()) {
+      return false;
+    }
+
+    if (!canShowOverlay(reason, event)) {
+      return false;
     }
 
     if (!state.overlayReady) {
+      state.pendingShow = true;
+      return false;
+    }
+
+    if (!applyLastBounds()) {
+      applyFallbackBounds();
+    }
+    state.overlayWindow.showInactive();
+    state.overlayWindow.moveTop();
+    return true;
+  }
+
+  function hideOverlay(reason, event) {
+    if (!isOverlayAvailable() || !canHideOverlay(reason, event)) {
+      return false;
+    }
+
+    state.pendingShow = false;
+    state.overlayWindow.hide();
+    return true;
+  }
+
+  function syncOverlayVisibility(reason, event) {
+    if (canShowOverlay(reason, event)) {
+      showOverlay(reason, event);
+      return;
+    }
+
+    hideOverlay(reason, event);
+  }
+
+  function applyOverlayBounds(bounds, reason, event) {
+    if (!isOverlayAvailable()) {
+      return;
+    }
+
+    state.lastBounds = bounds;
+
+    if (!state.overlayReady) {
       state.pendingBounds = bounds;
+      state.pendingShow = canShowOverlay(reason, event);
+      return;
+    }
+
+    if (!canShowOverlay(reason, event)) {
+      hideOverlay(reason, event);
       return;
     }
 
     state.overlayWindow.setBounds(bounds, false);
-    state.overlayWindow.showInactive();
-    state.overlayWindow.moveTop();
+    showOverlay(reason, event);
   }
 
   function forwardOverlayEvent(event) {
-    if (!state.overlayWindow || state.overlayWindow.isDestroyed()) {
+    if (!isOverlayAvailable()) {
       return;
     }
 
     state.overlayWindow.webContents.send('stratum:event', event);
   }
 
+  function setOverlayVisibilityIntent(visible, reason = 'set-user-intent') {
+    const next = !!visible;
+    const changed = state.userIntent !== next;
+    state.userIntent = next;
+    if (options.visibility.mode === 'controlled') {
+      syncOverlayVisibility(reason);
+    } else if (next) {
+      showOverlay(reason);
+    } else {
+      hideOverlay(reason);
+    }
+    if (changed) {
+      broadcastVisibilityState(reason);
+    }
+
+    return getOverlayState();
+  }
+
+  function toggleOverlayVisibility(reason = 'toggle-user-intent') {
+    return setOverlayVisibilityIntent(!state.userIntent, reason);
+  }
+
+  function setTargetActive(active, reason, event, sync = true, shouldBroadcast = true) {
+    const next = !!active;
+    const changed = state.targetActive !== next;
+    state.targetActive = next;
+    if (sync && options.visibility.mode === 'controlled') {
+      syncOverlayVisibility(reason, event);
+    }
+    if (changed && shouldBroadcast) {
+      broadcastVisibilityState(reason);
+    }
+    return changed;
+  }
+
+  function updateRuntimeWindowActive(reason) {
+    const next = state.focusedRuntimeWindowIds.size > 0;
+    const changed = state.runtimeWindowActive !== next;
+    state.runtimeWindowActive = next;
+    if (changed) {
+      if (options.visibility.mode === 'controlled') {
+        syncOverlayVisibility(reason);
+      }
+      broadcastVisibilityState(reason);
+    }
+  }
+
+  function forceFocusOverlay(reason = 'force-focus-overlay') {
+    if (!isOverlayAvailable() || !showOverlay(reason)) {
+      return false;
+    }
+
+    state.overlayWindow.focus();
+    if (typeof app.focus === 'function') {
+      app.focus({ steal: true });
+    }
+    return true;
+  }
+
   function handleTrackingEvent(event) {
-    if (!state.overlayWindow || state.overlayWindow.isDestroyed()) {
+    if (!isOverlayAvailable()) {
       return;
     }
 
     if (event.eventType === 'focus' || event.eventType === 'move') {
+      let targetActiveChanged = false;
+      if (event.eventType === 'focus') {
+        targetActiveChanged = setTargetActive(true, 'tracking-focus', event, false, false);
+      }
       const bounds = toDIPRect(event);
       if (bounds.width > 0 && bounds.height > 0) {
-        applyOverlayBounds(bounds);
+        applyOverlayBounds(bounds, `tracking-${event.eventType}`, event);
       }
-    } else if (
-      event.eventType === 'blur' &&
-      !state.inputMode &&
-      state.overlayMouseIgnored &&
-      Date.now() >= state.interactionGraceUntil
-    ) {
-      state.overlayWindow.hide();
+      if (targetActiveChanged) {
+        broadcastVisibilityState('tracking-focus');
+      }
+    } else if (event.eventType === 'blur') {
+      setTargetActive(false, 'tracking-blur', event, false);
+      if (
+        !state.inputMode &&
+        state.overlayMouseIgnored &&
+        Date.now() >= state.interactionGraceUntil
+      ) {
+        hideOverlay('tracking-blur', event);
+      }
     }
 
     forwardOverlayEvent(event);
@@ -307,8 +548,7 @@ function createOverlayRuntime(userOptions = {}) {
       state.overlayMouseIgnored = !!ignore;
       if (!state.overlayMouseIgnored) {
         armInteractionGrace();
-        state.overlayWindow.showInactive();
-        state.overlayWindow.moveTop();
+        showOverlay('set-ignore=false');
       }
       state.overlayWindow.setIgnoreMouseEvents(state.overlayMouseIgnored, { forward: true });
       return true;
@@ -321,7 +561,7 @@ function createOverlayRuntime(userOptions = {}) {
         armInteractionGrace();
       }
       state.overlayWindow.setFocusable(state.inputMode);
-      if (state.inputMode) {
+      if (state.inputMode && canShowOverlay('set-input-mode=true')) {
         state.overlayWindow.focus();
       }
       return true;
@@ -329,6 +569,30 @@ function createOverlayRuntime(userOptions = {}) {
 
     ipcMain.handle('overlay:focus-last-target', () => {
       return stratumOverlay.focusLastTarget();
+    });
+
+    ipcMain.handle('overlay:visibility:get-state', () => {
+      return getOverlayState();
+    });
+
+    ipcMain.handle('overlay:visibility:get-compat-state', () => {
+      return getCompatOverlayState();
+    });
+
+    ipcMain.handle('overlay:visibility:set-user-intent', (_event, visible) => {
+      return setOverlayVisibilityIntent(visible, 'renderer-set-user-intent');
+    });
+
+    ipcMain.handle('overlay:visibility:toggle-user-intent', () => {
+      return toggleOverlayVisibility('renderer-toggle-user-intent');
+    });
+
+    ipcMain.handle('overlay:visibility:force-focus-overlay', () => {
+      return forceFocusOverlay('renderer-force-focus-overlay');
+    });
+
+    ipcMain.on('overlay:visibility:notify-target-active', (_event, active) => {
+      setTargetActive(active, `renderer-target-active=${!!active}`);
     });
 
     ipcMain.handle('dxgi-color:is-ready', () => {
@@ -403,6 +667,33 @@ function createOverlayRuntime(userOptions = {}) {
     });
   }
 
+  function bindRuntimeWindowFocus(window, role) {
+    const id = window.id;
+    const focusReason = `${role}-window-focus`;
+    const blurReason = `${role}-window-blur`;
+    const closedReason = `${role}-window-closed`;
+
+    window.on('focus', () => {
+      state.focusedRuntimeWindowIds.add(id);
+      updateRuntimeWindowActive(focusReason);
+    });
+
+    window.on('blur', () => {
+      state.focusedRuntimeWindowIds.delete(id);
+      updateRuntimeWindowActive(blurReason);
+    });
+
+    window.on('closed', () => {
+      state.focusedRuntimeWindowIds.delete(id);
+      updateRuntimeWindowActive(closedReason);
+    });
+
+    if (window.isFocused()) {
+      state.focusedRuntimeWindowIds.add(id);
+      updateRuntimeWindowActive(focusReason);
+    }
+  }
+
   function createControlWindow() {
     const webPreferences = {
       preload: preloadPath,
@@ -419,6 +710,7 @@ function createOverlayRuntime(userOptions = {}) {
       webPreferences,
     });
 
+    bindRuntimeWindowFocus(state.controlWindow, 'control');
     loadRendererRoute(state.controlWindow, options.renderer.controlRoute);
   }
 
@@ -449,6 +741,7 @@ function createOverlayRuntime(userOptions = {}) {
       webPreferences,
     });
 
+    bindRuntimeWindowFocus(state.overlayWindow, 'overlay');
     state.overlayWindow.setAlwaysOnTop(true, 'screen-saver');
     state.overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     state.overlayWindow.setIgnoreMouseEvents(true, { forward: true });
@@ -466,11 +759,13 @@ function createOverlayRuntime(userOptions = {}) {
       state.overlayReady = true;
       syncOverlayPid();
       if (state.pendingBounds) {
-        state.overlayWindow.setBounds(state.pendingBounds, false);
-        state.overlayWindow.showInactive();
-        state.overlayWindow.moveTop();
+        state.lastBounds = state.pendingBounds;
         state.pendingBounds = null;
       }
+      if (state.pendingShow) {
+        showOverlay('overlay-ready');
+      }
+      state.pendingShow = false;
     });
 
     loadRendererRoute(state.overlayWindow, options.renderer.overlayRoute);
@@ -571,6 +866,10 @@ function createOverlayRuntime(userOptions = {}) {
         trackingReady,
         dxgiColorReady,
         preloadPath,
+        getOverlayState,
+        setOverlayVisibilityIntent,
+        toggleOverlayVisibility,
+        forceFocusOverlay,
       };
     });
 
@@ -588,6 +887,10 @@ function createOverlayRuntime(userOptions = {}) {
     start,
     getWindows,
     getPreloadPath: () => preloadPath,
+    getOverlayState,
+    setOverlayVisibilityIntent,
+    toggleOverlayVisibility,
+    forceFocusOverlay,
   };
 }
 

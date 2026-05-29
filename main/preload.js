@@ -1,16 +1,40 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+function onStratumEvent(cb) {
+  const listener = (_e, payload) => cb(payload);
+  ipcRenderer.on('stratum:event', listener);
+  return () => {
+    ipcRenderer.off('stratum:event', listener);
+  };
+}
+
+async function toggleOverlayVisibility() {
+  const state = await ipcRenderer.invoke('overlay:visibility:toggle-user-intent');
+  return !!state.userIntent;
+}
+
 contextBridge.exposeInMainWorld('overlayAPI', {
-  onEvent: (cb) => {
-    const listener = (_e, payload) => cb(payload);
-    ipcRenderer.on('stratum:event', listener);
-    return () => {
-      ipcRenderer.off('stratum:event', listener);
-    };
-  },
+  onEvent: onStratumEvent,
   setIgnore: (ignore) => ipcRenderer.invoke('overlay:set-ignore', ignore),
   setInputMode: (enabled) => ipcRenderer.invoke('overlay:set-input-mode', enabled),
   focusLastTarget: () => ipcRenderer.invoke('overlay:focus-last-target'),
+  notifyGameState: (active) => ipcRenderer.send('overlay:visibility:notify-target-active', active),
+  getOverlayState: () => ipcRenderer.invoke('overlay:visibility:get-compat-state'),
+  toggleOverlayVisibility,
+  forceFocusOverlay: () => ipcRenderer.invoke('overlay:visibility:force-focus-overlay'),
+  visibility: {
+    getState: () => ipcRenderer.invoke('overlay:visibility:get-state'),
+    setUserIntent: (visible) => ipcRenderer.invoke('overlay:visibility:set-user-intent', visible),
+    toggleUserIntent: () => ipcRenderer.invoke('overlay:visibility:toggle-user-intent'),
+    forceFocusOverlay: () => ipcRenderer.invoke('overlay:visibility:force-focus-overlay'),
+    onChange: (cb) => {
+      return onStratumEvent((payload) => {
+        if (payload?.type === 'overlay:visibility-state') {
+          cb(payload.state, payload);
+        }
+      });
+    },
+  },
   window: {
     setContentSize: (size) => ipcRenderer.invoke('window:set-content-size', size),
   },
