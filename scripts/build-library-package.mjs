@@ -130,10 +130,14 @@ export interface OverlayRendererOptions {
 }
 
 export type OverlayVisibilityMode = 'auto' | 'controlled';
+export type OverlayInactiveWindowBehavior = 'hide-window' | 'keep-window-visible';
 
 export interface OverlayVisibilityState {
   mode: OverlayVisibilityMode;
+  inactiveWindowBehavior: OverlayInactiveWindowBehavior;
   visible: boolean;
+  windowVisible: boolean;
+  contentVisible: boolean;
   userIntent: boolean;
   targetActive: boolean;
   gameActive: boolean;
@@ -148,6 +152,7 @@ export interface OverlayVisibilityState {
 export interface OverlayVisibilityOptions {
   mode?: OverlayVisibilityMode;
   initialUserIntent?: boolean;
+  inactiveWindowBehavior?: OverlayInactiveWindowBehavior;
   canShow?: (
     state: OverlayVisibilityState,
     reason?: string,

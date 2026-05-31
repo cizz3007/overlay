@@ -269,6 +269,14 @@ function cursorEvent() {
   return { eventType: 'cursor', targetName: 'Game', x: 12, y: 24, width: 0, height: 0 };
 }
 
+function lastVisibilityState(harness) {
+  const visibilityEvents = harness.overlayWindow.webContents.sent.filter(
+    (message) => message.payload?.type === 'overlay:visibility-state',
+  );
+  assert.ok(visibilityEvents.length > 0, 'expected at least one visibility-state event');
+  return visibilityEvents[visibilityEvents.length - 1].payload.state;
+}
+
 async function assertImmediateTrackingBlurHidesControlledOverlay(runtimePath) {
   const harness = createHarness(runtimePath);
   const runtime = await startRuntime(harness);
@@ -280,6 +288,7 @@ async function assertImmediateTrackingBlurHidesControlledOverlay(runtimePath) {
   harness.emitTracking(blurEvent());
   assert.equal(harness.overlayWindow.isVisible(), false);
   assert.equal(runtime.getOverlayState().targetActive, false);
+  assert.equal(lastVisibilityState(harness).contentVisible, false);
 }
 
 async function assertCursorAfterBlurDoesNotForwardOrResurrect(runtimePath) {
@@ -330,11 +339,73 @@ async function assertRuntimeWindowFocusKeepsOverlayVisibleUntilBlurred(runtimePa
   assert.equal(runtime.getOverlayState().runtimeWindowActive, false);
 }
 
+async function assertPersistentWindowStaysVisibleAfterTrackingBlur(runtimePath) {
+  const harness = createHarness(runtimePath);
+  const runtime = await startRuntime(harness, {
+    visibility: {
+      mode: 'controlled',
+      initialUserIntent: false,
+      inactiveWindowBehavior: 'keep-window-visible',
+    },
+  });
+
+  await harness.ipcMain.invoke('overlay:visibility:set-user-intent', true);
+  harness.emitTracking(focusEvent());
+  assert.equal(harness.overlayWindow.isVisible(), true);
+  assert.equal(runtime.getOverlayState().contentVisible, true);
+
+  harness.emitTracking(blurEvent());
+  assert.equal(harness.overlayWindow.isVisible(), true);
+  assert.equal(runtime.getOverlayState().windowVisible, true);
+  assert.equal(runtime.getOverlayState().contentVisible, false);
+  assert.equal(runtime.getOverlayState().targetActive, false);
+  assert.equal(lastVisibilityState(harness).contentVisible, false);
+}
+
+async function assertPersistentWindowStillHonorsUserIntentOff(runtimePath) {
+  const harness = createHarness(runtimePath);
+  const runtime = await startRuntime(harness, {
+    visibility: {
+      mode: 'controlled',
+      initialUserIntent: false,
+      inactiveWindowBehavior: 'keep-window-visible',
+    },
+  });
+
+  await harness.ipcMain.invoke('overlay:visibility:set-user-intent', true);
+  harness.emitTracking(focusEvent());
+  harness.emitTracking(blurEvent());
+  assert.equal(harness.overlayWindow.isVisible(), true);
+
+  await harness.ipcMain.invoke('overlay:visibility:set-user-intent', false);
+  assert.equal(harness.overlayWindow.isVisible(), false);
+  assert.equal(runtime.getOverlayState().contentVisible, false);
+}
+
+async function assertPersistentWindowCanOpenBeforeTargetFocus(runtimePath) {
+  const harness = createHarness(runtimePath);
+  const runtime = await startRuntime(harness, {
+    visibility: {
+      mode: 'controlled',
+      initialUserIntent: true,
+      inactiveWindowBehavior: 'keep-window-visible',
+    },
+  });
+
+  assert.equal(harness.overlayWindow.isVisible(), true);
+  assert.equal(runtime.getOverlayState().windowVisible, true);
+  assert.equal(runtime.getOverlayState().contentVisible, false);
+  assert.equal(runtime.getOverlayState().targetActive, false);
+}
+
 const tests = [
   assertImmediateTrackingBlurHidesControlledOverlay,
   assertCursorAfterBlurDoesNotForwardOrResurrect,
   assertBlurDuringGraceEventuallyHides,
   assertRuntimeWindowFocusKeepsOverlayVisibleUntilBlurred,
+  assertPersistentWindowStaysVisibleAfterTrackingBlur,
+  assertPersistentWindowStillHonorsUserIntentOff,
+  assertPersistentWindowCanOpenBeforeTargetFocus,
 ];
 
 const runtimeTargets = [{ name: 'source', path: sourceRuntimePath }];

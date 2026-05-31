@@ -48,10 +48,15 @@ function resolveRendererOptions(renderer = {}) {
 
 function resolveVisibilityOptions(visibility = {}) {
   const mode = visibility.mode === 'controlled' ? 'controlled' : 'auto';
+  const inactiveWindowBehavior =
+    visibility.inactiveWindowBehavior === 'keep-window-visible'
+      ? 'keep-window-visible'
+      : 'hide-window';
 
   return {
     mode,
     initialUserIntent: visibility.initialUserIntent === true,
+    inactiveWindowBehavior,
     canShow: typeof visibility.canShow === 'function' ? visibility.canShow : null,
     canHide: typeof visibility.canHide === 'function' ? visibility.canHide : null,
   };
@@ -101,6 +106,7 @@ function createOverlayRuntime(userOptions = {}) {
     overlayReady: false,
     pendingBounds: null,
     pendingShow: false,
+    pendingWindowShow: false,
     lastBounds: null,
     inputMode: false,
     trackingStarted: false,
@@ -110,6 +116,7 @@ function createOverlayRuntime(userOptions = {}) {
     trackingEnabled: false,
     dxgiColorEnabled: false,
     userIntent: options.visibility.initialUserIntent,
+    contentVisible: false,
     targetActive: false,
     runtimeWindowActive: false,
     focusedRuntimeWindowIds: new Set(),
@@ -132,13 +139,26 @@ function createOverlayRuntime(userOptions = {}) {
     return true;
   }
 
+  function shouldKeepWindowVisibleWhileInactive() {
+    return (
+      options.visibility.mode === 'controlled' &&
+      options.visibility.inactiveWindowBehavior === 'keep-window-visible' &&
+      state.userIntent &&
+      !state.targetActive &&
+      !state.runtimeWindowActive
+    );
+  }
+
   function getOverlayState() {
     const overlayAvailable = isOverlayAvailable();
     const actualVisible = overlayAvailable ? state.overlayWindow.isVisible() : false;
 
     return {
       mode: options.visibility.mode,
+      inactiveWindowBehavior: options.visibility.inactiveWindowBehavior,
       visible: actualVisible,
+      windowVisible: actualVisible,
+      contentVisible: state.contentVisible,
       userIntent: state.userIntent,
       targetActive: state.targetActive,
       gameActive: state.targetActive,
@@ -173,7 +193,9 @@ function createOverlayRuntime(userOptions = {}) {
   }
 
   function canShowOverlay(reason, event) {
-    return callVisibilityCallback(options.visibility.canShow, defaultCanShow(), reason, event);
+    const canShow = callVisibilityCallback(options.visibility.canShow, defaultCanShow(), reason, event);
+    state.contentVisible = canShow;
+    return canShow;
   }
 
   function canHideOverlay(reason, event) {
@@ -386,6 +408,25 @@ function createOverlayRuntime(userOptions = {}) {
       return false;
     }
 
+    state.pendingWindowShow = false;
+    if (!applyLastBounds()) {
+      applyFallbackBounds();
+    }
+    state.overlayWindow.showInactive();
+    state.overlayWindow.moveTop();
+    return true;
+  }
+
+  function showOverlayWindow() {
+    if (!isOverlayAvailable()) {
+      return false;
+    }
+
+    if (!state.overlayReady) {
+      state.pendingWindowShow = true;
+      return false;
+    }
+
     if (!applyLastBounds()) {
       applyFallbackBounds();
     }
@@ -400,6 +441,12 @@ function createOverlayRuntime(userOptions = {}) {
     }
 
     state.pendingShow = false;
+    state.contentVisible = false;
+    if (shouldKeepWindowVisibleWhileInactive()) {
+      return showOverlayWindow();
+    }
+
+    state.pendingWindowShow = false;
     state.overlayWindow.hide();
     return true;
   }
@@ -434,7 +481,9 @@ function createOverlayRuntime(userOptions = {}) {
       if (!isOverlayAvailable() || state.targetActive) {
         return;
       }
-      syncOverlayVisibility(`${reason}:deferred`, event);
+      const deferredReason = `${reason}:deferred`;
+      syncOverlayVisibility(deferredReason, event);
+      broadcastVisibilityState(deferredReason);
     }, delay);
 
     if (typeof state.deferredVisibilitySyncTimer.unref === 'function') {
@@ -451,7 +500,9 @@ function createOverlayRuntime(userOptions = {}) {
 
     if (!state.overlayReady) {
       state.pendingBounds = bounds;
-      state.pendingShow = canShowOverlay(reason, event);
+      const pendingShow = canShowOverlay(reason, event);
+      state.pendingShow = pendingShow;
+      state.pendingWindowShow = !pendingShow && shouldKeepWindowVisibleWhileInactive();
       return;
     }
 
@@ -556,7 +607,7 @@ function createOverlayRuntime(userOptions = {}) {
         broadcastVisibilityState('tracking-focus');
       }
     } else if (event.eventType === 'blur') {
-      setTargetActive(false, 'tracking-blur', event, false);
+      const targetActiveChanged = setTargetActive(false, 'tracking-blur', event, false, false);
       if (
         !state.inputMode &&
         state.overlayMouseIgnored &&
@@ -569,6 +620,9 @@ function createOverlayRuntime(userOptions = {}) {
         }
       } else {
         scheduleDeferredVisibilitySync('tracking-blur', event);
+      }
+      if (targetActiveChanged) {
+        broadcastVisibilityState('tracking-blur');
       }
     }
 
@@ -805,14 +859,20 @@ function createOverlayRuntime(userOptions = {}) {
         state.lastBounds = state.pendingBounds;
         state.pendingBounds = null;
       }
-      if (state.pendingShow) {
+      if (state.pendingWindowShow) {
+        showOverlayWindow();
+      } else if (state.pendingShow) {
         showOverlay('overlay-ready');
       }
       state.pendingShow = false;
+      state.pendingWindowShow = false;
     });
 
     loadRendererRoute(state.overlayWindow, options.renderer.overlayRoute);
     state.overlayWindow.hide();
+    if (shouldKeepWindowVisibleWhileInactive()) {
+      state.pendingWindowShow = true;
+    }
   }
 
   function createWindows() {

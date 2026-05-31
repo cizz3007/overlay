@@ -103,6 +103,8 @@ for (const requiredRuntimeString of [
   'overlay:visibility:force-focus-overlay',
   'overlay:visibility-state',
   'deferredVisibilitySyncTimer',
+  'inactiveWindowBehavior',
+  'keep-window-visible',
   'iride:overlay-visibility',
   'iride:game-active',
 ]) {
@@ -131,6 +133,10 @@ for (const requiredPreloadString of [
 for (const requiredTypeString of [
   'OverlayVisibilityOptions',
   'OverlayVisibilityState',
+  'OverlayInactiveWindowBehavior',
+  'inactiveWindowBehavior?: OverlayInactiveWindowBehavior',
+  'contentVisible: boolean',
+  'windowVisible: boolean',
   'visibility?: OverlayVisibilityOptions',
   'setOverlayVisibilityIntent',
   'toggleOverlayVisibility',

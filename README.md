@@ -404,10 +404,12 @@ export function App() {
 
 ```ts
 type OverlayVisibilityMode = 'auto' | 'controlled';
+type OverlayInactiveWindowBehavior = 'hide-window' | 'keep-window-visible';
 
 interface OverlayVisibilityOptions {
   mode?: OverlayVisibilityMode;
   initialUserIntent?: boolean;
+  inactiveWindowBehavior?: OverlayInactiveWindowBehavior;
   canShow?: (
     state: OverlayVisibilityState,
     reason?: string,
@@ -434,6 +436,12 @@ interface OverlayVisibilityOptions {
 - `visibility.setUserIntent()`, `toggleUserIntent()`, `notifyGameState()` 같은 renderer API와 함께 쓰기 좋습니다.
 - 앱 내부 토글, 단축키, 설정값으로 오버레이 표시를 엄격하게 제어할 때 사용합니다.
 
+`inactiveWindowBehavior`:
+
+- 기본값은 `'hide-window'`입니다. 기존처럼 logical visibility가 false가 되면 실제 `overlayWindow.hide()`를 호출합니다.
+- `'keep-window-visible'`은 `controlled` 모드에서 `userIntent === true`이고 대상/런타임 창이 비활성인 경우에도 실제 `overlayWindow`를 유지합니다.
+- 같은 overlay window 안에서 Prism은 숨기고 Beam webview는 유지해야 하는 앱은 이 옵션을 켜고 renderer에서 `contentVisible`, `targetActive`, `runtimeWindowActive`를 기준으로 Prism DOM만 soft-hide하면 됩니다.
+
 사용 예:
 
 ```ts
@@ -441,6 +449,7 @@ processTracking({
   visibility: {
     mode: 'controlled',
     initialUserIntent: false,
+    inactiveWindowBehavior: 'keep-window-visible',
     canShow(state, reason) {
       if (reason === 'maintenance-mode') {
         return false;
@@ -826,7 +835,10 @@ state shape:
 ```ts
 interface OverlayVisibilityState {
   mode: 'auto' | 'controlled';
+  inactiveWindowBehavior: 'hide-window' | 'keep-window-visible';
   visible: boolean;
+  windowVisible: boolean;
+  contentVisible: boolean;
   userIntent: boolean;
   targetActive: boolean;
   gameActive: boolean;
@@ -844,7 +856,10 @@ interface OverlayVisibilityState {
 | 필드 | 의미 |
 | --- | --- |
 | `mode` | 현재 visibility 정책 |
+| `inactiveWindowBehavior` | 비활성 상태에서 실제 window를 숨길지 유지할지에 대한 정책 |
 | `visible` | 실제 오버레이 BrowserWindow 표시 여부 |
+| `windowVisible` | `visible`과 같은 실제 BrowserWindow 표시 여부 |
+| `contentVisible` | visibility 정책상 Prism/overlay content가 표시되어야 하는지 여부 |
 | `userIntent` | 사용자가 오버레이를 켜고 싶어 하는 상태 |
 | `targetActive`, `gameActive` | 추적 대상 활성 여부. `gameActive`는 호환 alias입니다. |
 | `runtimeWindowActive` | 컨트롤 창 또는 오버레이 창 focus 여부 |
