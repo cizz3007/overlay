@@ -85,6 +85,7 @@ function createHarness(runtimePath) {
         height: options.height ?? 100,
       };
       this.visible = true;
+      this.minimized = false;
       this.focused = false;
       this.destroyed = false;
       this.webContents = new FakeWebContents(this);
@@ -136,14 +137,26 @@ function createHarness(runtimePath) {
 
     showInactive() {
       this.visible = true;
+      this.minimized = false;
     }
 
     hide() {
       this.visible = false;
+      this.emit('hide');
     }
 
     isVisible() {
       return this.visible;
+    }
+
+    minimize() {
+      this.minimized = true;
+      this.visible = false;
+      this.emit('minimize');
+    }
+
+    isMinimized() {
+      return this.minimized;
     }
 
     focus() {
@@ -339,6 +352,22 @@ async function assertRuntimeWindowFocusKeepsOverlayVisibleUntilBlurred(runtimePa
   assert.equal(runtime.getOverlayState().runtimeWindowActive, false);
 }
 
+async function assertRuntimeWindowMinimizeClearsStaleFocus(runtimePath) {
+  const harness = createHarness(runtimePath);
+  const runtime = await startRuntime(harness);
+
+  await harness.ipcMain.invoke('overlay:visibility:set-user-intent', true);
+  harness.emitTracking(focusEvent());
+  harness.controlWindow.focus();
+  harness.controlWindow.minimize();
+  harness.emitTracking(blurEvent());
+
+  assert.equal(harness.overlayWindow.isVisible(), false);
+  assert.equal(runtime.getOverlayState().targetActive, false);
+  assert.equal(runtime.getOverlayState().runtimeWindowActive, false);
+  assert.equal(lastVisibilityState(harness).contentVisible, false);
+}
+
 async function assertPersistentWindowStaysVisibleAfterTrackingBlur(runtimePath) {
   const harness = createHarness(runtimePath);
   const runtime = await startRuntime(harness, {
@@ -403,6 +432,7 @@ const tests = [
   assertCursorAfterBlurDoesNotForwardOrResurrect,
   assertBlurDuringGraceEventuallyHides,
   assertRuntimeWindowFocusKeepsOverlayVisibleUntilBlurred,
+  assertRuntimeWindowMinimizeClearsStaleFocus,
   assertPersistentWindowStaysVisibleAfterTrackingBlur,
   assertPersistentWindowStillHonorsUserIntentOff,
   assertPersistentWindowCanOpenBeforeTargetFocus,

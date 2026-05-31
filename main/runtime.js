@@ -768,10 +768,26 @@ function createOverlayRuntime(userOptions = {}) {
     const id = window.id;
     const focusReason = `${role}-window-focus`;
     const blurReason = `${role}-window-blur`;
+    const hideReason = `${role}-window-hide`;
+    const minimizeReason = `${role}-window-minimize`;
     const closedReason = `${role}-window-closed`;
 
+    const canTrackFocus = () => {
+      if (window.isDestroyed()) {
+        return false;
+      }
+      if (typeof window.isMinimized === 'function' && window.isMinimized()) {
+        return false;
+      }
+      return typeof window.isVisible !== 'function' || window.isVisible();
+    };
+
     window.on('focus', () => {
-      state.focusedRuntimeWindowIds.add(id);
+      if (canTrackFocus()) {
+        state.focusedRuntimeWindowIds.add(id);
+      } else {
+        state.focusedRuntimeWindowIds.delete(id);
+      }
       updateRuntimeWindowActive(focusReason);
     });
 
@@ -780,12 +796,22 @@ function createOverlayRuntime(userOptions = {}) {
       updateRuntimeWindowActive(blurReason);
     });
 
+    window.on('hide', () => {
+      state.focusedRuntimeWindowIds.delete(id);
+      updateRuntimeWindowActive(hideReason);
+    });
+
+    window.on('minimize', () => {
+      state.focusedRuntimeWindowIds.delete(id);
+      updateRuntimeWindowActive(minimizeReason);
+    });
+
     window.on('closed', () => {
       state.focusedRuntimeWindowIds.delete(id);
       updateRuntimeWindowActive(closedReason);
     });
 
-    if (window.isFocused()) {
+    if (window.isFocused() && canTrackFocus()) {
       state.focusedRuntimeWindowIds.add(id);
       updateRuntimeWindowActive(focusReason);
     }
