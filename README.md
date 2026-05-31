@@ -9,6 +9,8 @@
 - 재사용 가능한 라이브러리 패키지: `release/npm/library-package`
 - 라이브러리를 검증하는 Electron + React 예제 앱
 
+현재 공개 API의 중심은 Electron main process에서 호출하는 `processTracking()`입니다. Renderer는 라이브러리가 주입하는 preload bridge인 `window.overlayAPI`만 사용하며, renderer에서 Node/Electron main API를 직접 호출하지 않습니다.
+
 ## 요구 사항
 
 | 구분 | 요구 사항 |
@@ -22,7 +24,33 @@
 
 저장소 루트 패키지는 `private: true`입니다. npm에 올리거나 외부 앱에 설치하는 대상은 루트가 아니라 `yarn build:library:package`로 생성되는 `release/npm/library-package`입니다.
 
+## 목차
+
+- [빠른 시작](#빠른-시작)
+- [설치와 로컬 검증](#설치와-로컬-검증)
+- [런타임 구조](#런타임-구조)
+- [Public API](#public-api)
+- [`OverlayRuntimeOptions`](#overlayruntimeoptions)
+- [Renderer API: `window.overlayAPI`](#renderer-api-windowoverlayapi)
+- [오버레이 UI 상호작용 패턴](#오버레이-ui-상호작용-패턴)
+- [주요 기능](#주요-기능)
+- [예제 앱 명령어](#예제-앱-명령어)
+- [패키지 exports](#패키지-exports)
+- [문제 해결](#문제-해결)
+
 ## 빠른 시작
+
+소비 앱에서는 Electron main process 진입점에서 `processTracking()`을 한 번 호출합니다.
+
+기본 구성 요소:
+
+- `renderer.devServerUrl`: 개발 중 Vite/React dev server 주소입니다.
+- `renderer.distIndexPath`: 패키징된 앱에서 로드할 renderer `index.html` 경로입니다.
+- `renderer.controlRoute`: 설정/대시보드 창 route입니다.
+- `renderer.overlayRoute`: 대상 창 위에 올라갈 overlay 창 route입니다.
+- `targets`: 추적할 Windows 창 제목 목록입니다.
+
+`the-overlay`는 route를 hash route로 로드합니다. 예를 들어 `controlRoute: 'main'`, `overlayRoute: 'overlay'`면 개발 중에는 `http://localhost:3000/#/main`, `http://localhost:3000/#/overlay`가 로드됩니다.
 
 ### ESM
 
@@ -80,9 +108,118 @@ processTracking({
 });
 ```
 
+### 최소 구성
+
+renderer 기본값을 그대로 쓸 수 있고, 대상 창 제목만 지정하면 다음처럼 줄일 수 있습니다.
+
+```ts
+import { processTracking } from 'the-overlay';
+
+await processTracking({
+  targets: [{ name: 'MapleStory', mode: 'exact' }],
+});
+```
+
+이 경우 기본 renderer 설정은 다음과 같습니다.
+
+| 항목 | 기본값 |
+| --- | --- |
+| `devServerUrl` | `http://localhost:3000` |
+| `distIndexPath` | `path.join(process.cwd(), 'dist', 'index.html')` |
+| `controlRoute` | `main` |
+| `overlayRoute` | `overlay` |
+
+### 개발/배포 공통 구성
+
+개발 중에는 dev server를 사용하고, 배포 빌드에서는 `dist/index.html`을 쓰도록 명시하는 구성이 가장 일반적입니다.
+
+```ts
+const isDev = process.env.NODE_ENV === 'development';
+
+await processTracking({
+  renderer: {
+    devServerUrl: isDev ? 'http://localhost:3000' : undefined,
+    distIndexPath: path.join(__dirname, '..', 'dist', 'index.html'),
+    controlRoute: 'main',
+    overlayRoute: 'overlay',
+  },
+  targets: [{ name: 'My Game', mode: 'contains' }],
+});
+```
+
+`devServerUrl`을 `undefined`로 두거나 Electron이 packaged 상태이면 런타임은 `loadFile()`로 `distIndexPath`를 로드합니다. React Router를 쓰는 renderer는 `BrowserRouter`보다 `HashRouter`를 권장합니다.
+
+### Renderer route 최소 구현
+
+`processTracking()`은 같은 renderer 번들을 두 route로 엽니다. control route는 일반 설정 창이고, overlay route는 투명 overlay 창입니다.
+
+```tsx
+import { HashRouter, Route, Routes } from 'react-router-dom';
+
+function ControlPage() {
+  return (
+    <button
+      onClick={() => {
+        void window.overlayAPI.visibility.toggleUserIntent();
+      }}
+    >
+      Toggle overlay
+    </button>
+  );
+}
+
+function OverlayPage() {
+  return (
+    <div style={{ position: 'relative', width: '100vw', height: '100vh' }}>
+      <div
+        aria-hidden="true"
+        data-stratum-id="overlay-panel"
+        style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
+      />
+      <button data-overlay-control="transient">Run action</button>
+    </div>
+  );
+}
+
+export function App() {
+  return (
+    <HashRouter>
+      <Routes>
+        <Route path="/main" element={<ControlPage />} />
+        <Route path="/overlay" element={<OverlayPage />} />
+      </Routes>
+    </HashRouter>
+  );
+}
+```
+
+`data-stratum-id`가 붙은 요소는 UI로 상호작용하지 않는 hit zone입니다. 버튼, input, select처럼 사용자가 직접 조작하는 요소에는 `data-stratum-id`를 붙이지 말고 `data-overlay-control` 또는 `data-overlay-input` 같은 별도 marker를 사용합니다.
+
 ## 설치와 로컬 검증
 
-저장소 개발:
+### 소비 앱에 설치
+
+공개 npm 패키지를 사용하는 경우:
+
+```powershell
+yarn add the-overlay
+```
+
+소비 앱에는 Electron이 별도로 있어야 합니다. 생성 패키지는 `electron >=28`을 peer dependency로 요구합니다.
+
+이 저장소에서 만든 tarball을 바로 시험하려면 먼저 라이브러리 패키지를 생성합니다.
+
+```powershell
+yarn pack:library
+```
+
+그 다음 소비 앱에서 tarball을 설치합니다.
+
+```powershell
+yarn add file:C:\Users\cizz3\Downloads\examples2\the-overlay.tgz
+```
+
+### 이 저장소 개발
 
 ```powershell
 yarn install --frozen-lockfile
@@ -90,7 +227,7 @@ yarn build:native
 yarn start
 ```
 
-라이브러리 패키지 생성:
+### 라이브러리 패키지 생성과 검증
 
 ```powershell
 yarn build:library:package
@@ -107,10 +244,21 @@ yarn pack:library
 - `release/npm/library-package/native/*`
 - `the-overlay.tgz`
 
-외부 Electron 앱에서 로컬 tarball을 시험하려면 소비 앱에서 다음처럼 설치합니다.
+`release/npm/library-package`는 실제 publish 대상입니다. README나 예제 앱 파일은 기본 publish surface가 아니며, 생성 패키지는 runtime, preload, native bridge, integrity/license 파일 중심으로 구성됩니다.
+
+### 권장 검증 순서
+
+문서/API/런타임을 바꾼 뒤에는 최소한 다음 순서로 확인합니다.
 
 ```powershell
-yarn add file:C:\Users\cizz3\Downloads\examples2\the-overlay.tgz
+yarn test:visibility
+yarn validate:library-package
+```
+
+native 추적까지 함께 확인하려면 Windows Rust/Cargo 환경에서 전체 테스트를 실행합니다.
+
+```powershell
+yarn test
 ```
 
 ## 런타임 구조
@@ -430,11 +578,38 @@ interface OverlayVisibilityOptions {
 - renderer나 main에서 숨김 intent를 설정해도 이후 추적 이벤트가 다시 오면 표시될 수 있습니다.
 - 단순한 "대상 창 위에 항상 따라다니는 오버레이"에 적합합니다.
 
+```ts
+await processTracking({
+  visibility: { mode: 'auto' },
+  targets: [{ name: 'My Game', mode: 'contains' }],
+});
+```
+
 `controlled` 모드:
 
 - `userIntent === true`이고 대상 창 또는 런타임 창이 활성 상태일 때만 표시됩니다.
 - `visibility.setUserIntent()`, `toggleUserIntent()`, `notifyGameState()` 같은 renderer API와 함께 쓰기 좋습니다.
 - 앱 내부 토글, 단축키, 설정값으로 오버레이 표시를 엄격하게 제어할 때 사용합니다.
+- `initialUserIntent`가 `false`이면 앱이 시작되어도 사용자가 켜기 전까지 overlay content가 표시되지 않습니다.
+
+```ts
+await processTracking({
+  visibility: {
+    mode: 'controlled',
+    initialUserIntent: false,
+  },
+  targets: [{ name: 'My Game', mode: 'contains' }],
+});
+```
+
+renderer에서 사용자가 overlay를 켜는 버튼은 다음처럼 구현합니다.
+
+```tsx
+async function toggleOverlay() {
+  const state = await window.overlayAPI.visibility.toggleUserIntent();
+  console.log('overlay user intent:', state.userIntent);
+}
+```
 
 `inactiveWindowBehavior`:
 
@@ -454,6 +629,44 @@ processTracking({
       if (reason === 'maintenance-mode') {
         return false;
       }
+      return state.userIntent && (state.targetActive || state.runtimeWindowActive);
+    },
+  },
+});
+```
+
+renderer에서 `keep-window-visible`을 사용할 때는 실제 window visibility와 content visibility를 분리해서 봅니다.
+
+```tsx
+useEffect(() => {
+  const unsubscribe = window.overlayAPI.visibility.onChange((state) => {
+    document.documentElement.dataset.overlayContentVisible = String(state.contentVisible);
+    document.documentElement.dataset.overlayWindowVisible = String(state.windowVisible);
+  });
+
+  return () => unsubscribe();
+}, []);
+```
+
+`canShow`와 `canHide`:
+
+- 두 callback은 main process에서 실행됩니다.
+- callback이 `false`를 반환하면 해당 show/hide 동작을 막습니다.
+- callback 내부에서 에러가 나면 런타임은 warning을 출력하고 기본 판단을 사용합니다.
+- `reason`은 `tracking-focus`, `tracking-blur`, `renderer-set-user-intent`, `set-input-mode=true`처럼 런타임 전환 이유를 담습니다.
+
+예를 들어 overlay route가 아직 준비되지 않았거나 앱 자체 pause 상태이면 표시를 막을 수 있습니다.
+
+```ts
+let overlayPaused = false;
+
+await processTracking({
+  visibility: {
+    mode: 'controlled',
+    initialUserIntent: true,
+    canShow(state, reason) {
+      if (overlayPaused) return false;
+      if (reason === 'tracking-blur') return false;
       return state.userIntent && (state.targetActive || state.runtimeWindowActive);
     },
   },
@@ -622,6 +835,13 @@ processTracking({
 ## Renderer API: `window.overlayAPI`
 
 런타임 preload는 renderer에 `window.overlayAPI`를 노출합니다. renderer는 Node API에 직접 접근하지 않고 이 브리지를 통해 main process와 통신합니다.
+
+사용 위치:
+
+- `#/main` 같은 control route: 설정 UI, 색상 샘플링 대시보드, overlay on/off 토글을 구현합니다.
+- `#/overlay` 같은 overlay route: 대상 창 위에 표시할 투명 UI, drag panel, screen color scan, hot zone 계산을 구현합니다.
+
+preload bridge가 있는 창에서만 `window.overlayAPI`가 존재합니다. 런타임이 만든 `controlWindow`와 `overlayWindow`에는 자동으로 주입되고, 직접 만든 `BrowserWindow`에서 쓰려면 main process에서 `resolvePreloadPath()`를 지정해야 합니다.
 
 ### 전체 구조
 
@@ -1103,9 +1323,17 @@ main process는 다음 형태로 출력합니다.
 이 프로젝트의 규칙:
 
 - `data-stratum-id`는 네이티브/renderer hit-test용 마커입니다.
-- 실제 버튼, input, select 같은 UI 제어 요소에 직접 붙이지 않습니다.
-- `data-stratum-id`가 붙은 요소는 UI 상호작용 요소가 아니라 별도의 hit zone으로 둡니다.
+- `data-stratum-id`가 붙은 요소는 UI로 상호작용하지 않습니다.
+- 실제 버튼, input, select 같은 UI 제어 요소에 `data-stratum-id`를 직접 붙이지 않습니다.
+- `data-stratum-id`가 붙은 요소는 별도의 비상호작용 hit zone으로 둡니다.
 - hit zone은 보통 `pointer-events: none`으로 두고, 실제 UI는 그 위에 별도 요소로 배치합니다.
+
+금지 예:
+
+```tsx
+// button 자체가 hit zone이 되어 UI 상호작용 계약이 깨집니다.
+<button data-stratum-id="scan-button">Scan</button>
+```
 
 권장 구조:
 
@@ -1130,7 +1358,7 @@ function OverlayPanel() {
 }
 ```
 
-`data-stratum-id`는 "이 영역에 커서가 들어오면 overlay를 interactive 상태로 바꿔도 된다"는 신호입니다. UI 클릭 자체는 실제 button/input 요소가 담당합니다.
+`data-stratum-id`는 "이 영역을 overlay hit zone으로 계산한다"는 신호입니다. UI 클릭, focus, 입력은 실제 button/input/select 요소가 담당해야 합니다.
 
 ### 입력 요소
 
