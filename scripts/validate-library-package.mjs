@@ -102,6 +102,7 @@ for (const requiredRuntimeString of [
   'overlay:visibility:notify-target-active',
   'overlay:visibility:force-focus-overlay',
   'overlay:visibility-state',
+  'deferredVisibilitySyncTimer',
   'iride:overlay-visibility',
   'iride:game-active',
 ]) {

@@ -113,6 +113,7 @@ function createOverlayRuntime(userOptions = {}) {
     targetActive: false,
     runtimeWindowActive: false,
     focusedRuntimeWindowIds: new Set(),
+    deferredVisibilitySyncTimer: null,
   };
 
   function armInteractionGrace() {
@@ -412,6 +413,35 @@ function createOverlayRuntime(userOptions = {}) {
     hideOverlay(reason, event);
   }
 
+  function clearDeferredVisibilitySync() {
+    if (!state.deferredVisibilitySyncTimer) {
+      return;
+    }
+
+    clearTimeout(state.deferredVisibilitySyncTimer);
+    state.deferredVisibilitySyncTimer = null;
+  }
+
+  function scheduleDeferredVisibilitySync(reason, event) {
+    if (options.visibility.mode !== 'controlled') {
+      return;
+    }
+
+    clearDeferredVisibilitySync();
+    const delay = Math.max(0, state.interactionGraceUntil - Date.now());
+    state.deferredVisibilitySyncTimer = setTimeout(() => {
+      state.deferredVisibilitySyncTimer = null;
+      if (!isOverlayAvailable() || state.targetActive) {
+        return;
+      }
+      syncOverlayVisibility(`${reason}:deferred`, event);
+    }, delay);
+
+    if (typeof state.deferredVisibilitySyncTimer.unref === 'function') {
+      state.deferredVisibilitySyncTimer.unref();
+    }
+  }
+
   function applyOverlayBounds(bounds, reason, event) {
     if (!isOverlayAvailable()) {
       return;
@@ -468,6 +498,9 @@ function createOverlayRuntime(userOptions = {}) {
     const next = !!active;
     const changed = state.targetActive !== next;
     state.targetActive = next;
+    if (next) {
+      clearDeferredVisibilitySync();
+    }
     if (sync && options.visibility.mode === 'controlled') {
       syncOverlayVisibility(reason, event);
     }
@@ -506,6 +539,10 @@ function createOverlayRuntime(userOptions = {}) {
       return;
     }
 
+    if (event.eventType === 'cursor' && !state.targetActive) {
+      return;
+    }
+
     if (event.eventType === 'focus' || event.eventType === 'move') {
       let targetActiveChanged = false;
       if (event.eventType === 'focus') {
@@ -525,7 +562,13 @@ function createOverlayRuntime(userOptions = {}) {
         state.overlayMouseIgnored &&
         Date.now() >= state.interactionGraceUntil
       ) {
-        hideOverlay('tracking-blur', event);
+        if (options.visibility.mode === 'controlled') {
+          syncOverlayVisibility('tracking-blur', event);
+        } else {
+          hideOverlay('tracking-blur', event);
+        }
+      } else {
+        scheduleDeferredVisibilitySync('tracking-blur', event);
       }
     }
 

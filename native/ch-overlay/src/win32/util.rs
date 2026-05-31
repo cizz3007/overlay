@@ -81,7 +81,14 @@ pub fn should_ignore(hwnd: HWND, overlay_hwnd: isize, overlay_pid: u32) -> bool 
   if overlay_hwnd != 0 && h == overlay_hwnd {
     return true;
   }
+  // SAFETY: The HWND is supplied by Win32 foreground/hook APIs and is only queried here.
   unsafe {
+    if !IsWindow(hwnd).as_bool() {
+      return true;
+    }
+    if !IsWindowVisible(hwnd).as_bool() {
+      return true;
+    }
     if IsIconic(hwnd).as_bool() {
       return true;
     }

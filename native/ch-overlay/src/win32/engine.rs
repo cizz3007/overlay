@@ -76,6 +76,24 @@ pub fn update_cursor_sample(st: &mut ActiveState, emit: &mut dyn FnMut(OverlayEv
     st.last_cy = ry;
 }
 
+pub fn active_window_matches_foreground(
+    st: &ActiveState,
+    overlay_hwnd: isize,
+    overlay_pid: u32,
+) -> bool {
+    // SAFETY: The stored HWND came from Win32 foreground resolution; this block only queries
+    // current window state before allowing cursor sampling to continue.
+    unsafe {
+        let hwnd = HWND(st.hwnd as *mut _);
+        if should_ignore(hwnd, overlay_hwnd, overlay_pid) {
+            return false;
+        }
+
+        let foreground = GetForegroundWindow();
+        !foreground.0.is_null() && hwnd_to_isize(foreground) == st.hwnd
+    }
+}
+
 pub fn clear_active(
     active: &mut Option<ActiveState>,
     emit: &mut dyn FnMut(OverlayEvent),
@@ -308,5 +326,58 @@ mod tests {
 
         assert_eq!(collect_event_types(&events), vec!["focus", "blur", "focus"]);
         assert_eq!(last_target.load(Ordering::Acquire), 20);
+    }
+
+    #[test]
+    fn clear_active_emits_blur_and_removes_active_state() {
+        let mut active = Some(ActiveState {
+            hwnd: 10,
+            target_name: "GameWindow".to_owned(),
+            x: 100,
+            y: 200,
+            width: 300,
+            height: 400,
+            cursor_inside: true,
+            last_cx: 12,
+            last_cy: 24,
+        });
+        let mut events = Vec::new();
+
+        clear_active(&mut active, &mut |event| events.push(event), true);
+
+        assert!(active.is_none());
+        assert_eq!(collect_event_types(&events), vec!["blur"]);
+    }
+
+    #[test]
+    fn clear_active_can_remove_state_without_blur_event() {
+        let mut active = Some(ActiveState {
+            hwnd: 10,
+            target_name: "GameWindow".to_owned(),
+            x: 100,
+            y: 200,
+            width: 300,
+            height: 400,
+            cursor_inside: true,
+            last_cx: 12,
+            last_cy: 24,
+        });
+        let mut events = Vec::new();
+
+        clear_active(&mut active, &mut |event| events.push(event), false);
+
+        assert!(active.is_none());
+        assert!(events.is_empty());
+    }
+
+    #[test]
+    fn clear_active_is_noop_when_already_inactive() {
+        let mut active = None;
+        let mut events = Vec::new();
+
+        clear_active(&mut active, &mut |event| events.push(event), true);
+
+        assert!(active.is_none());
+        assert!(events.is_empty());
     }
 }

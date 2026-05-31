@@ -9,8 +9,9 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use super::engine::{
-    clear_active, focus_last_target as fg_focus, new_last_target_store, resolve_foreground,
-    update_active_layout, update_cursor_sample, ActiveState,
+    active_window_matches_foreground, clear_active, focus_last_target as fg_focus,
+    new_last_target_store, resolve_foreground, update_active_layout, update_cursor_sample,
+    ActiveState,
 };
 use super::util::ThreadDpiAwarenessScope;
 use crate::config::TargetRule;
@@ -168,6 +169,14 @@ fn run_loop(
                     update_active_layout(hwnd, name, x, y, w, h, last, &mut active, &mut sink);
                 }
             }
+        }
+
+        let active_is_stale = active
+            .as_ref()
+            .map(|st| !active_window_matches_foreground(st, oh, op))
+            .unwrap_or(false);
+        if active_is_stale {
+            clear_active(&mut active, &mut sink, true);
         }
 
         if let Some(st) = active.as_mut() {
