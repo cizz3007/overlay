@@ -8,3 +8,13 @@ codegen-units = 1
 strip = "symbols"
 panic = "abort"
 debug = false
+
+[profile.bench]
+lto = true
+codegen-units = 1
+debug = "line-tables-only"
+
+[profile.profiling]
+inherits = "release"
+debug = "line-tables-only"
+strip = "none"

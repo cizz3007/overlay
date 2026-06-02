@@ -24,28 +24,33 @@ pub use event::OverlayEvent;
 #[cfg(windows)]
 pub use win32::WindowsTracker;
 
+#[cfg(all(windows, feature = "internal-bench"))]
+pub mod bench_support {
+    pub use crate::win32::engine::{clear_active, update_active_layout, ActiveState};
+}
+
 #[cfg(not(windows))]
 #[derive(Debug)]
 pub struct WindowsTracker;
 
 #[cfg(not(windows))]
 impl WindowsTracker {
-  pub fn spawn(
-    _config: TrackerConfig,
-    _overlay_hwnd: isize,
-    _overlay_pid: u32,
-    _on_event: impl Fn(OverlayEvent) + Send + Sync + 'static,
-  ) -> Result<Self, ChOverlayError> {
-    Err(ChOverlayError::UnsupportedPlatform)
-  }
+    pub fn spawn(
+        _config: TrackerConfig,
+        _overlay_hwnd: isize,
+        _overlay_pid: u32,
+        _on_event: impl Fn(OverlayEvent) + Send + Sync + 'static,
+    ) -> Result<Self, ChOverlayError> {
+        Err(ChOverlayError::UnsupportedPlatform)
+    }
 
-  pub fn set_overlay_pid(&self, _pid: u32) {}
+    pub fn set_overlay_pid(&self, _pid: u32) {}
 
-  pub fn set_overlay_hwnd(&self, _hwnd: isize) {}
+    pub fn set_overlay_hwnd(&self, _hwnd: isize) {}
 
-  pub fn focus_last_target(&self) -> bool {
-    false
-  }
+    pub fn focus_last_target(&self) -> bool {
+        false
+    }
 
-  pub fn stop(&self) {}
+    pub fn stop(&self) {}
 }

@@ -3,6 +3,7 @@ name = "dxgi-color-node"
 version = "0.1.0"
 edition = "2021"
 description = "Node-API bindings for DXGI desktop color sampling (Electron)"
+license = "MIT"
 
 [lib]
 crate-type = ["cdylib"]

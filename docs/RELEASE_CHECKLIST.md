@@ -23,19 +23,28 @@ Optional:
 yarn install --frozen-lockfile
 yarn lint
 yarn build:native
-yarn build:library:package
-yarn validate:library-package
+yarn test
+yarn rust:clippy
+yarn test:generated
 Push-Location release\npm\library-package
 yarn pack --filename the-overlay-check.tgz
 Remove-Item -LiteralPath the-overlay-check.tgz
 Pop-Location
 ```
 
+If the change touches native dependencies, security posture, or `unsafe` boundaries, also run:
+
+```powershell
+yarn rust:security
+```
+
 ## Publish
 
 Merge or push a valid release-producing commit to `main`.
 
-The `Library Release` workflow publishes to npm through `semantic-release` only after commitlint, lint, native build, package validation, and pack dry-run checks pass.
+The `Library Release` workflow publishes to npm through `semantic-release` only after commitlint,
+project lint, Rust correctness/clippy checks, native build, package validation, and pack dry-run
+checks pass.
 
 ## After publishing
 

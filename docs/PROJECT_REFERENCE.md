@@ -2,15 +2,17 @@
 
 ## 1. Overview
 
-This repository is an Electron-based in-game overlay demo project.
+This repository contains the reusable `the-overlay` Electron overlay runtime plus a local
+Electron/React example app that validates it.
 It combines:
 
 - `Electron` main process for native windows and IPC
 - `React + Vite` renderer for overlay UI and control UI
-- a local Stratum-compatible bridge for Windows target window tracking and focus recovery
+- `main/runtime.js` for the public `processTracking()` runtime
+- local native bridges for Windows target window tracking, focus recovery, and DXGI color capture
 
-The current implementation is a demo/reference app rather than a finished product.
-Tracking starts automatically when the app becomes ready, and the dashboard window is mostly a placeholder.
+The root package is private. The publishable library surface is generated into
+`release/npm/library-package` by `yarn build:library:package`.
 
 ## 2. Stack
 
@@ -21,13 +23,20 @@ Tracking starts automatically when the app becomes ready, and the dashboard wind
 | Bundler/dev server | Vite 5 | Renderer root is `renderer/`, dev port is `3000` |
 | Router | `react-router-dom` 6 | Uses `HashRouter` so Electron can load `#/main` and `#/overlay` |
 | Drag UI | `react-draggable` | Two draggable overlay panels |
-| Native overlay bridge | `main/stratum-overlay-compat.js` + `native/ch-overlay-node` (N-API) | Windows window tracking via WinEvent; compat layer loads the built `.node` binary |
+| Overlay runtime | `main/runtime.js` | Exposes `processTracking()` and creates control/overlay windows |
+| Native overlay bridge | `main/ch-overlay-bridge.js` + `native/ch-overlay-node` (N-API) | Windows window tracking via WinEvent; bridge loads the built `.node` binary |
+| Color capture bridge | `main/dxgi-color-bridge.js` + `native/dxgi-color-node` (N-API) | Windows DXGI color sampling and raw region capture |
 
 ## 3. Directory Map
 
 | Path | Role |
 | --- | --- |
 | `main/index.js` | Electron main process entry point |
+| `main/runtime.js` | Reusable overlay runtime and public `processTracking()` implementation |
+| `main/ch-overlay-bridge.js` | JavaScript loader/adapter for `ch-overlay-node` |
+| `main/dxgi-color-bridge.js` | JavaScript loader/adapter for `dxgi-color-node` |
+| `main/integrity.js` | Package integrity manifest verification |
+| `main/license.js` | Optional signed license-token/server-response verification |
 | `main/preload.js` | Safe renderer bridge via `contextBridge` |
 | `renderer/index.html` | Shared renderer HTML shell |
 | `renderer/src/main.jsx` | React bootstrap |
@@ -45,8 +54,11 @@ Tracking starts automatically when the app becomes ready, and the dashboard wind
 | --- | --- |
 | `yarn dev` | Starts Vite only |
 | `yarn electron` | Starts Electron only |
-| `npm start` | Starts Vite on port `3000`, waits for it, then launches Electron |
+| `yarn start` | Starts Vite on port `3000`, waits for it, then launches Electron |
 | `yarn build` | Builds the renderer into `dist/` |
+| `yarn build:native` | Builds both native `.node` modules |
+| `yarn test` | Runs JS runtime/preload/bridge/visibility/benchmark checks plus Rust correctness tests |
+| `yarn test:generated` | Builds and validates the generated library package surface |
 | `yarn pack:win` | Builds the renderer and creates unpacked Windows app output |
 | `yarn build:win` | Builds the renderer and creates Windows installer and portable EXE |
 
@@ -54,9 +66,9 @@ Tracking starts automatically when the app becomes ready, and the dashboard wind
 
 ```mermaid
 flowchart TD
-    A[npm start] --> B[Vite dev server on :3000]
+    A[yarn start] --> B[Vite dev server on :3000]
     B --> C[Electron main process]
-    C --> D[stratum-overlay-compat init]
+    C --> D[processTracking runtime init]
     C --> E[Create control window]
     C --> F[Create overlay window]
     C --> G[startTracking targets]
@@ -90,7 +102,7 @@ Expected outputs:
 
 ## 5. Main Process Reference
 
-File: `main/index.js`
+File: `main/runtime.js`
 
 ### 5.1 Global state
 
@@ -116,7 +128,8 @@ With the current folder structure, this resolves to the repository root:
 
 - project `.env`: `C:\Users\cizz3\Downloads\examples2\.env`
 
-The main process does not perform license or API-key checks; it only loads `ch-overlay-node` on Windows when present.
+`main/index.js` loads `.env` and calls `processTracking()`. The runtime then performs package
+integrity verification, optional signed license verification, and native bridge initialization.
 
 ### 5.3 `createOverlayWindow()`
 
@@ -158,7 +171,7 @@ This improves target tracking and focus restoration.
 
 ### 5.5 Target tracking
 
-Tracked targets are declared in the main process:
+Tracked targets are passed to `processTracking()` from `main/index.js`:
 
 | Target name | Match mode |
 | --- | --- |
@@ -167,7 +180,7 @@ Tracked targets are declared in the main process:
 | `MapleStory` | `exact` |
 | `Brood War` | `exact` |
 
-Tracking starts automatically inside `app.whenReady()`.
+Tracking starts automatically through the `processTracking()` call after `app.whenReady()`.
 The dashboard button does not trigger tracking.
 
 ### 5.6 Native event handling
@@ -418,7 +431,7 @@ The second panel reflects only hot state, not input focus state.
 
 ```mermaid
 sequenceDiagram
-    participant Native as stratum-overlay-compat
+    participant Native as ch-overlay-node
     participant Main as Electron Main
     participant Overlay as Overlay Renderer
 
@@ -449,8 +462,8 @@ flowchart LR
 What the app does today:
 
 1. Launches a normal dashboard window and a hidden overlay window
-2. Initializes `ch-overlay-node` via `stratum-overlay-compat` (Windows only)
-3. Starts tracking a hardcoded list of target windows
+2. Initializes `ch-overlay-node` and `dxgi-color-node` through runtime bridges when available
+3. Starts tracking the target window list passed to `processTracking()`
 4. When a target is focused or moved, resizes the overlay to match it
 5. Lets the overlay stay click-through until the cursor reaches a marked UI zone
 6. Temporarily allows drag/text input
@@ -510,7 +523,7 @@ Current packaging behavior:
 - output directory: `release/`
 - targets: `nsis`, `portable`
 - no native `.node` unpack step is required
-- `signAndEditExecutable` disabled to avoid local Windows code-sign tool extraction issues
+- `signAndEditExecutable` is enabled only when code-signing material is present
 
 This is enough to produce local Windows artifacts, but it is still a minimal distribution setup.
 Production packaging would usually add:

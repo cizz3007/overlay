@@ -209,8 +209,8 @@ mod windows_impl {
                 )?;
             }
 
-            let device = device.ok_or_else(|| WinError::from_win32())?;
-            let context = context.ok_or_else(|| WinError::from_win32())?;
+            let device = device.ok_or_else(WinError::from_win32)?;
+            let context = context.ok_or_else(WinError::from_win32)?;
             let duplication = unsafe { binding.output.DuplicateOutput(&device)? };
 
             Ok(Self {

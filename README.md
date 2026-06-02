@@ -253,14 +253,28 @@ yarn pack:library
 문서/API/런타임을 바꾼 뒤에는 최소한 다음 순서로 확인합니다.
 
 ```powershell
-yarn test:visibility
-yarn validate:library-package
+yarn lint
+yarn test
 ```
 
-native 추적까지 함께 확인하려면 Windows Rust/Cargo 환경에서 전체 테스트를 실행합니다.
+publish surface까지 확인해야 하는 변경이면 생성 패키지를 만든 뒤 source와 generated package 양쪽을 함께 검증합니다.
 
 ```powershell
-yarn test
+yarn test:generated
+```
+
+가장 넓은 로컬 회귀 검증은 다음 명령입니다.
+
+```powershell
+yarn test:all
+```
+
+Rust native 추적, 성능 벤치마크, 보안 진단을 별도로 확인할 때는 `docs/RUST_QUALITY.md`의 Rust 품질 게이트를 사용합니다.
+
+```powershell
+yarn rust:clippy
+yarn rust:bench
+yarn rust:security
 ```
 
 ## 런타임 구조
@@ -1538,6 +1552,11 @@ yarn build:library:package
 | `yarn pack:win` | unpacked Windows 앱 빌드 |
 | `yarn build:win` | Windows installer와 portable EXE 빌드 |
 | `yarn lint` | JS syntax와 release config 검증 |
+| `yarn test` | runtime, preload, native bridge, visibility, JS benchmark, Rust correctness 검증 |
+| `yarn test:generated` | 라이브러리 패키지를 생성한 뒤 source/generated package 양쪽 회귀 검증 |
+| `yarn test:all` | `yarn test`와 `yarn test:generated`를 연속 실행 |
+| `yarn rust:quality` | Rust check/test, clippy, Criterion benchmark 실행 |
+| `yarn rust:security` | `cargo-audit`, `cargo-deny`, `cargo-geiger` 기반 보안/unsafe 진단 |
 
 ## 패키지 exports
 
@@ -1623,6 +1642,8 @@ const { processTracking } = require('the-overlay');
 
 - `docs/LIBRARY_PACKAGING.md`: 라이브러리 패키징과 release 정책
 - `docs/DPI_COORDINATE_MODEL.md`: DPI/좌표계 계약
+- `docs/RUST_QUALITY.md`: Rust 테스트, clippy, benchmark, 보안 진단 명령
+- `docs/2026_RUST_REPORT.md`: Rust 성능 회귀 테스트와 벤치마크 운영 보고서
 - `docs/RELEASE_CHECKLIST.md`: 배포 전 검증 순서
 - `docs/WINDOWS_CODESIGNING.md`: Windows code signing
 - `docs/UNSIGNED_WINDOWS_RELEASE.md`: unsigned Windows 배포 주의 사항

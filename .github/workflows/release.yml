@@ -64,6 +64,14 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Pin Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.94.1 --component rustfmt --component clippy
+          rustup override set 1.94.1
 
       - name: Log Rust versions
         shell: pwsh
@@ -101,6 +109,14 @@ jobs:
         run: |
           Write-Host "::group::Project lint"
           yarn lint
+          Write-Host "::endgroup::"
+
+      - name: Rust quality gate
+        shell: pwsh
+        run: |
+          Write-Host "::group::Rust quality"
+          yarn rust:test
+          yarn rust:clippy
           Write-Host "::endgroup::"
 
       - name: Build native modules

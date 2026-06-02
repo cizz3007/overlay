@@ -59,7 +59,7 @@ pub fn focus_last_target() -> bool {
         if let Some(t) = TRACKER.lock().as_ref() {
             return t.focus_last_target();
         }
-        return false;
+        false
     }
     #[cfg(not(windows))]
     false
@@ -101,7 +101,7 @@ pub fn start_tracking(targets: Vec<TargetConfigJs>, callback: JsFunction) -> Res
         .into_iter()
         .map(|t| TargetRule {
             name: t.name,
-            mode: MatchMode::from_str(&t.mode),
+            mode: MatchMode::from_mode_str(&t.mode),
         })
         .filter(|t| !t.name.is_empty())
         .collect();

@@ -12,16 +12,19 @@ The workflow does not build Electron installers and does not publish GitHub Rele
 
 1. checks out the full git history for commit analysis
 2. installs Node and Rust on `windows-latest`
-3. runs `yarn install --frozen-lockfile`
-4. lints commit messages with `commitlint`
-5. runs project release/lint checks
-6. builds the native `.node` modules
-7. injects optional integrity and license public-key material from GitHub Secrets
-8. builds `release/npm/library-package`
-9. validates that only the core library package is publishable
-10. packs the generated package with Yarn to verify package contents
-11. verifies npm authentication with `npm whoami`
-12. publishes to npm with `semantic-release` only on `main` push
+3. pins the Rust toolchain to `1.94.1` with `rustfmt` and `clippy`
+4. runs `yarn install --frozen-lockfile`
+5. lints commit messages with `commitlint`
+6. runs project release/lint checks
+7. runs the Rust correctness gate with `yarn rust:test` and `yarn rust:clippy`
+8. builds the native `.node` modules
+9. injects optional integrity and license public-key material from GitHub Secrets
+10. builds `release/npm/library-package`
+11. validates that only the core library package is publishable
+12. packs the generated package with Yarn to verify package contents
+13. uploads the generated package as a workflow artifact
+14. verifies npm authentication with `npm whoami`
+15. publishes to npm with `semantic-release` only on `main` push
 
 ## Required secrets
 
@@ -87,8 +90,9 @@ Use `BREAKING CHANGE:` in the footer for major releases.
 yarn install --frozen-lockfile
 yarn lint
 yarn build:native
-yarn build:library:package
-yarn validate:library-package
+yarn test
+yarn rust:clippy
+yarn test:generated
 Push-Location release\npm\library-package
 yarn pack --filename the-overlay-check.tgz
 Remove-Item -LiteralPath the-overlay-check.tgz
@@ -102,3 +106,6 @@ Pop-Location
 - Use `yarn commit` or plain `git commit`; the Git hook routes interactive commits through Commitizen.
 - `semantic-release` publishes from `release/npm/library-package`.
 - `renderer/`, `dist/`, Windows `.exe`, `.blockmap`, and `win-unpacked` artifacts are rejected by `validate:library-package`.
+- Criterion benchmarks are kept out of the GitHub-hosted release workflow because hosted runner
+  timing is noisy; run `yarn rust:bench` or `yarn rust:bench:compare` on a stable local or dedicated
+  performance machine.

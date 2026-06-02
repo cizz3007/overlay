@@ -141,8 +141,14 @@ If you distribute without Windows code signing:
 
 ## Recommended verification
 
-1. Run `yarn build:library:package`
-2. Inspect `release/npm/library-package/package.json`
-3. Run `yarn validate:library-package`
-4. Run `yarn pack --filename the-overlay-check.tgz` from `release/npm/library-package`
-5. Verify `SHA256SUMS.txt` after packing/unpacking
+1. Run `yarn lint`
+2. Run `yarn test`
+3. Run `yarn rust:clippy`
+4. Run `yarn test:generated`
+5. Inspect `release/npm/library-package/package.json`
+6. Run `yarn pack --filename the-overlay-check.tgz` from `release/npm/library-package`
+7. Verify `SHA256SUMS.txt` after packing/unpacking
+
+`yarn test:generated` rebuilds `release/npm/library-package`, validates package structure and
+exports, and repeats the runtime/preload/native bridge/visibility/benchmark checks against both the
+source files and the generated package surface.

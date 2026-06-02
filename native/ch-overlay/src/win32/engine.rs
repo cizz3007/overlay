@@ -111,6 +111,7 @@ pub fn clear_active(
     *active = None;
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn enter_active(
     hwnd: isize,
     target_name: &str,
@@ -137,6 +138,7 @@ pub fn enter_active(
     emit(OverlayEvent::focus(target_name, x, y, width, height));
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn update_active_layout(
     hwnd: isize,
     target_name: &str,
@@ -265,6 +267,7 @@ pub fn focus_last_target(last: &AtomicIsize, overlay_hwnd: isize, overlay_pid: u
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     fn collect_event_types(events: &[OverlayEvent]) -> Vec<&str> {
         events
@@ -422,5 +425,89 @@ mod tests {
 
         assert!(active.is_none());
         assert!(events.is_empty());
+    }
+
+    proptest! {
+        #[test]
+        fn identical_layout_for_same_window_never_emits_duplicate_events(
+            hwnd in 1isize..100_000,
+            target_name in "[a-zA-Z0-9 _.-]{1,64}",
+            x in -20_000i32..20_000,
+            y in -20_000i32..20_000,
+            width in 1i32..20_000,
+            height in 1i32..20_000,
+        ) {
+            let last_target = AtomicIsize::new(0);
+            let mut active = None;
+            let mut events = Vec::new();
+
+            for _ in 0..4 {
+                update_active_layout(
+                    hwnd,
+                    &target_name,
+                    x,
+                    y,
+                    width,
+                    height,
+                    &last_target,
+                    &mut active,
+                    &mut |event| events.push(event),
+                );
+            }
+
+            prop_assert_eq!(collect_event_types(&events), vec!["focus"]);
+            prop_assert_eq!(last_target.load(Ordering::Acquire), hwnd);
+            let state = active.as_ref().expect("active state should be present");
+            prop_assert_eq!(state.hwnd, hwnd);
+            prop_assert_eq!(state.target_name.as_str(), target_name.as_str());
+            prop_assert_eq!(state.x, x);
+            prop_assert_eq!(state.y, y);
+            prop_assert_eq!(state.width, width);
+            prop_assert_eq!(state.height, height);
+        }
+
+        #[test]
+        fn layout_change_for_same_window_emits_focus_then_move(
+            hwnd in 1isize..100_000,
+            target_name in "[a-zA-Z0-9 _.-]{1,64}",
+            x in -20_000i32..20_000,
+            y in -20_000i32..20_000,
+            width in 1i32..20_000,
+            height in 1i32..20_000,
+            dx in 1i32..1_000,
+            dy in 1i32..1_000,
+        ) {
+            let last_target = AtomicIsize::new(0);
+            let mut active = None;
+            let mut events = Vec::new();
+
+            update_active_layout(
+                hwnd,
+                &target_name,
+                x,
+                y,
+                width,
+                height,
+                &last_target,
+                &mut active,
+                &mut |event| events.push(event),
+            );
+            update_active_layout(
+                hwnd,
+                &target_name,
+                x + dx,
+                y + dy,
+                width,
+                height,
+                &last_target,
+                &mut active,
+                &mut |event| events.push(event),
+            );
+
+            prop_assert_eq!(collect_event_types(&events), vec!["focus", "move"]);
+            let move_event = events.last().expect("move event should be present");
+            prop_assert_eq!(move_event.x, x + dx);
+            prop_assert_eq!(move_event.y, y + dy);
+        }
     }
 }
