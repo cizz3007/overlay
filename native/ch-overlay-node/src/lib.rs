@@ -119,14 +119,16 @@ pub fn start_tracking(targets: Vec<TargetConfigJs>, callback: JsFunction) -> Res
             Ok(vec![o.into_unknown()])
         })?;
 
-    let tracker = WindowsTracker::spawn(config, move |ev| {
-        let mode = call_mode_for_event(&ev);
-        let _ = tsfn.call(Ok(ev), mode);
-    })
+    let tracker = WindowsTracker::spawn(
+        config,
+        PENDING_OVERLAY_HWND.load(Ordering::Acquire),
+        PENDING_OVERLAY_PID.load(Ordering::Acquire),
+        move |ev| {
+            let mode = call_mode_for_event(&ev);
+            let _ = tsfn.call(Ok(ev), mode);
+        },
+    )
     .map_err(|e| Error::from_reason(e.to_string()))?;
-
-    tracker.set_overlay_pid(PENDING_OVERLAY_PID.load(Ordering::Acquire));
-    tracker.set_overlay_hwnd(PENDING_OVERLAY_HWND.load(Ordering::Acquire));
 
     *TRACKER.lock() = Some(tracker);
     Ok(())

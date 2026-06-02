@@ -32,6 +32,8 @@ pub struct WindowsTracker;
 impl WindowsTracker {
   pub fn spawn(
     _config: TrackerConfig,
+    _overlay_hwnd: isize,
+    _overlay_pid: u32,
     _on_event: impl Fn(OverlayEvent) + Send + Sync + 'static,
   ) -> Result<Self, ChOverlayError> {
     Err(ChOverlayError::UnsupportedPlatform)

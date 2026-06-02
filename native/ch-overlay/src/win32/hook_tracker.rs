@@ -138,7 +138,15 @@ fn run_loop(
 ) {
     let (h1, h2) = hooks;
     let mut active: Option<ActiveState> = None;
-    let mut last_layout = Instant::now() - Duration::from_secs(3600);
+    // Force an immediate first layout resolve without underflowing `Instant`.
+    // On Windows `Instant` is backed by QueryPerformanceCounter (epoch ≈ boot),
+    // so `Instant::now() - 1h` panics ("overflow when subtracting duration from
+    // instant") whenever system uptime < 1h. `layout_dirty` starts `true`, so the
+    // first iteration resolves regardless; fall back to `now` if the subtraction
+    // would underflow.
+    let mut last_layout = Instant::now()
+        .checked_sub(Duration::from_secs(3600))
+        .unwrap_or_else(Instant::now);
 
     pump_messages();
 
@@ -204,6 +212,8 @@ pub struct WindowsTracker {
 impl WindowsTracker {
     pub fn spawn(
         config: TrackerConfig,
+        overlay_hwnd: isize,
+        overlay_pid: u32,
         on_event: impl Fn(OverlayEvent) + Send + Sync + 'static,
     ) -> Result<Self, ChOverlayError> {
         if config.targets.is_empty() {
@@ -212,11 +222,13 @@ impl WindowsTracker {
 
         let targets = Arc::new(config.targets);
         let last_target_hwnd = new_last_target_store();
+        // Seed the overlay identity before the worker thread's first foreground
+        // resolution so the overlay can never momentarily track itself.
         let ctx = Arc::new(TrackerCtx {
             running: AtomicBool::new(true),
             layout_dirty: AtomicBool::new(true),
-            overlay_hwnd: AtomicIsize::new(0),
-            overlay_pid: AtomicU32::new(0),
+            overlay_hwnd: AtomicIsize::new(overlay_hwnd),
+            overlay_pid: AtomicU32::new(overlay_pid),
             targets,
             last_target_hwnd: last_target_hwnd.clone(),
             on_event: Arc::new(on_event),
@@ -288,7 +300,11 @@ impl WindowsTracker {
     }
 
     pub fn focus_last_target(&self) -> bool {
-        fg_focus(self.ctx.last_target_hwnd.as_ref())
+        fg_focus(
+            self.ctx.last_target_hwnd.as_ref(),
+            self.ctx.overlay_hwnd.load(Ordering::Acquire),
+            self.ctx.overlay_pid.load(Ordering::Acquire),
+        )
     }
 
     pub fn stop(&self) {
