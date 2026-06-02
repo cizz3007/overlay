@@ -520,6 +520,15 @@ Production packaging would usually add:
 - code signing configuration
 - versioning/release policy
 
+### 10.9 Native robustness (ch-overlay / dxgi-color-node)
+
+The native layer is Windows-only by design; macOS is a roadmap item. Recent hardening:
+
+- **Focus restoration** (`focusLastTarget`) validates the remembered HWND before use: a destroyed/recycled or overlay-owned handle is dropped and `false` is returned instead of foregrounding an unrelated window. Activation uses an `AttachThreadInput` + `AllowSetForegroundWindow` sequence to bypass the Windows foreground lock, so it succeeds more reliably than a bare `SetForegroundWindow`.
+- **Title matching** reads the full window title via `GetWindowTextLengthW` (no fixed 512-char buffer), so `exact` matches work for long titles.
+- **Overlay identity** (PID/HWND) is seeded before the tracker thread starts, removing a brief window where the overlay could track itself.
+- **DXGI capture** rejects regions beyond a dimension/byte cap (`MAX_CAPTURE_DIMENSION` / `MAX_CAPTURE_BYTES`) with a clean error instead of overflowing or aborting the process (the crate is built with `panic = "abort"`). The JS bridge mirrors the cap to guard the multi-display stitch path.
+
 ## 11. Recommended Extension Points
 
 If this project is expanded, the cleanest next steps are:

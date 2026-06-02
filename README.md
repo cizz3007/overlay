@@ -22,6 +22,8 @@
 | 패키지 매니저 | Yarn `1.22.22` 이상, Yarn classic만 사용 |
 | 네이티브 빌드 | `ch-overlay-node`, `dxgi-color-node` N-API 바이너리 필요 |
 
+> **지원 플랫폼**: 현재 **Windows 전용**입니다. macOS 지원은 로드맵 단계이며 아직 제공되지 않습니다(창 추적과 색상 캡처가 Win32/DXGI에 의존). 비-Windows에서 실행하면 컨트롤/오버레이 창은 생성되지만 네이티브 추적과 색상 샘플링은 비활성화됩니다(`trackingReady`/`dxgiColorReady`가 `false`).
+
 저장소 루트 패키지는 `private: true`입니다. npm에 올리거나 외부 앱에 설치하는 대상은 루트가 아니라 `yarn build:library:package`로 생성되는 `release/npm/library-package`입니다.
 
 ## 목차
@@ -997,7 +999,7 @@ await window.overlayAPI.setInputMode(false); // 편집 종료 후
 await window.overlayAPI.focusLastTarget();
 ```
 
-드래그, 버튼 클릭, 입력 종료 후 게임이나 대상 앱으로 focus를 돌려줄 때 사용합니다. 네이티브 모듈이 준비되지 않았거나 대상이 없으면 `false`를 반환할 수 있습니다.
+드래그, 버튼 클릭, 입력 종료 후 게임이나 대상 앱으로 focus를 돌려줄 때 사용합니다. 네이티브 모듈이 준비되지 않았거나 대상이 없으면 `false`를 반환할 수 있습니다. 마지막 대상 창이 이미 종료되었으면 내부 상태를 정리하고 `false`를 반환합니다. focus 복원은 Windows 포그라운드 락을 우회하기 위해 입력 큐 attach(`AttachThreadInput`)를 사용합니다.
 
 ### `notifyGameState(active)`
 
