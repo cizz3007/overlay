@@ -7,7 +7,7 @@ use super::util::{
     hwnd_to_isize, is_valid_focus_target, should_ignore, window_bounds, window_title,
 };
 use windows::Win32::Foundation::*;
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub struct ActiveState {
