@@ -3,8 +3,11 @@ use crate::event::OverlayEvent;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::Arc;
 
-use super::util::{hwnd_to_isize, should_ignore, window_bounds, window_title};
+use super::util::{
+    hwnd_to_isize, is_valid_focus_target, should_ignore, window_bounds, window_title,
+};
 use windows::Win32::Foundation::*;
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub struct ActiveState {
@@ -208,14 +211,54 @@ pub fn new_last_target_store() -> LastTargetStore {
     Arc::new(AtomicIsize::new(0))
 }
 
-pub fn focus_last_target(last: &AtomicIsize) -> bool {
+pub fn focus_last_target(last: &AtomicIsize, overlay_hwnd: isize, overlay_pid: u32) -> bool {
     let h = last.load(Ordering::Acquire);
     if h == 0 {
         return false;
     }
+
+    let hwnd = HWND(h as *mut _);
+    if !is_valid_focus_target(hwnd, overlay_hwnd, overlay_pid) {
+        // The remembered window is gone (or is our own overlay). Drop the stale
+        // handle so a recycled HWND is never forced to the foreground.
+        last.store(0, Ordering::Release);
+        return false;
+    }
+
+    // A bare SetForegroundWindow from a process that does not own the foreground
+    // is subject to Windows' foreground lock and often only flashes the taskbar.
+    // Briefly attach our input queue to the foreground and target threads so the
+    // activation is actually honored, then detach.
     unsafe {
-        let hwnd = HWND(h as *mut _);
-        SetForegroundWindow(hwnd).as_bool()
+        let current_tid = GetCurrentThreadId();
+        let target_tid = GetWindowThreadProcessId(hwnd, None);
+        let foreground = GetForegroundWindow();
+        let foreground_tid = if foreground.0.is_null() {
+            0
+        } else {
+            GetWindowThreadProcessId(foreground, None)
+        };
+
+        let attached_fg = foreground_tid != 0
+            && foreground_tid != current_tid
+            && AttachThreadInput(current_tid, foreground_tid, BOOL::from(true)).as_bool();
+        let attached_target = target_tid != 0
+            && target_tid != current_tid
+            && target_tid != foreground_tid
+            && AttachThreadInput(current_tid, target_tid, BOOL::from(true)).as_bool();
+
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
+        let focused = SetForegroundWindow(hwnd).as_bool();
+        let _ = BringWindowToTop(hwnd);
+
+        if attached_target {
+            let _ = AttachThreadInput(current_tid, target_tid, BOOL::from(false));
+        }
+        if attached_fg {
+            let _ = AttachThreadInput(current_tid, foreground_tid, BOOL::from(false));
+        }
+
+        focused
     }
 }
 

@@ -2,6 +2,10 @@ const path = require('path');
 
 const DXGI_COLOR_NODE_PATH = path.join(__dirname, '..', 'native', 'dxgi-color-node', 'index.js');
 
+// Mirror of the native dxgi-color-node cap. Guards the multi-display stitch path,
+// which allocates Buffer.alloc(stride * height) in JS before calling native.
+const MAX_CAPTURE_DIMENSION = 16384;
+
 let nativeModule = null;
 let nativeReady = false;
 
@@ -37,11 +41,19 @@ function normalizeRegion(region) {
     throw new TypeError('region must be an object');
   }
 
+  const width = normalizeUnsigned(region.width, 'region.width');
+  const height = normalizeUnsigned(region.height, 'region.height');
+  if (width > MAX_CAPTURE_DIMENSION || height > MAX_CAPTURE_DIMENSION) {
+    throw new RangeError(
+      `region ${width}x${height} exceeds max capture dimension ${MAX_CAPTURE_DIMENSION}`,
+    );
+  }
+
   return {
     x: normalizeInteger(region.x, 'region.x'),
     y: normalizeInteger(region.y, 'region.y'),
-    width: normalizeUnsigned(region.width, 'region.width'),
-    height: normalizeUnsigned(region.height, 'region.height'),
+    width,
+    height,
   };
 }
 

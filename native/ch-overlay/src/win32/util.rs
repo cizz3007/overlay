@@ -32,13 +32,18 @@ pub fn hwnd_to_isize(hwnd: HWND) -> isize {
 }
 
 pub fn window_title(hwnd: HWND) -> String {
-  let mut buf = [0u16; 512];
+  // Query the length first so long titles are not silently truncated. A fixed
+  // 512-unit buffer previously broke `exact` matches for longer window titles.
+  let len = unsafe { GetWindowTextLengthW(hwnd) };
+  if len <= 0 {
+    return String::new();
+  }
+  let mut buf = vec![0u16; len as usize + 1];
   let n = unsafe { GetWindowTextW(hwnd, &mut buf) };
   if n <= 0 {
     return String::new();
   }
-  let n = n as usize;
-  String::from_utf16_lossy(&buf[..n.min(buf.len())])
+  String::from_utf16_lossy(&buf[..(n as usize).min(buf.len())])
 }
 
 pub fn window_pid(hwnd: HWND) -> u32 {
@@ -97,4 +102,27 @@ pub fn should_ignore(hwnd: HWND, overlay_hwnd: isize, overlay_pid: u32) -> bool 
     }
   }
   false
+}
+
+/// Lightweight validity check for `focus_last_target`: the handle must still be a
+/// real window and must not be our own overlay. Intentionally does NOT check
+/// visibility/iconic so a minimized target can still be reactivated.
+pub fn is_valid_focus_target(hwnd: HWND, overlay_hwnd: isize, overlay_pid: u32) -> bool {
+  if hwnd.0.is_null() {
+    return false;
+  }
+  let h = hwnd_to_isize(hwnd);
+  if overlay_hwnd != 0 && h == overlay_hwnd {
+    return false;
+  }
+  // SAFETY: The HWND comes from the tracker's last-target store and is only queried here.
+  unsafe {
+    if !IsWindow(hwnd).as_bool() {
+      return false;
+    }
+    if overlay_pid > 0 && window_pid(hwnd) == overlay_pid {
+      return false;
+    }
+  }
+  true
 }

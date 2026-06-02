@@ -79,6 +79,12 @@ mod windows_impl {
     static SESSION_MAP: OnceLock<Mutex<HashMap<String, DuplicationSession>>> = OnceLock::new();
     static DPI_INIT: OnceLock<()> = OnceLock::new();
 
+    /// Upper bounds for a single sample/capture request. The crate is built with
+    /// `panic = "abort"`, so an unchecked `vec!`/slice index on a pathological
+    /// region would abort the whole Electron process; reject such requests early.
+    const MAX_CAPTURE_DIMENSION: u32 = 16_384;
+    const MAX_CAPTURE_BYTES: u64 = 256 * 1024 * 1024;
+
     fn sessions() -> &'static Mutex<HashMap<String, DuplicationSession>> {
         SESSION_MAP.get_or_init(|| Mutex::new(HashMap::new()))
     }
@@ -489,6 +495,21 @@ mod windows_impl {
         if region.width == 0 || region.height == 0 {
             return Err(napi::Error::from_reason("region width/height must be > 0"));
         }
+        if region.width > MAX_CAPTURE_DIMENSION || region.height > MAX_CAPTURE_DIMENSION {
+            return Err(napi::Error::from_reason(format!(
+                "region {}x{} exceeds max dimension {MAX_CAPTURE_DIMENSION}",
+                region.width, region.height
+            )));
+        }
+        let bytes = (region.width as u64)
+            .checked_mul(region.height as u64)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(|| napi::Error::from_reason("region byte size overflow"))?;
+        if bytes > MAX_CAPTURE_BYTES {
+            return Err(napi::Error::from_reason(format!(
+                "region requires {bytes} bytes, exceeds cap {MAX_CAPTURE_BYTES}"
+            )));
+        }
         Ok(())
     }
 
@@ -523,6 +544,11 @@ mod windows_impl {
         };
         let capture = capture_region_raw(region)?;
         let data = capture.data.as_ref();
+        if data.len() < 4 {
+            return Err(napi::Error::from_reason(
+                "DXGI sample returned insufficient pixel data",
+            ));
+        }
         Ok(RgbaColorJs {
             r: data[0],
             g: data[1],
@@ -565,7 +591,7 @@ mod windows_impl {
             }
         }
 
-        let count = (width * height) as u64;
+        let count = ((width * height) as u64).max(1);
         let r = (r_sum / count) as u8;
         let g = (g_sum / count) as u8;
         let b = (b_sum / count) as u8;
