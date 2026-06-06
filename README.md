@@ -15,14 +15,14 @@
 
 | 구분 | 요구 사항 |
 | --- | --- |
-| 실행 OS | Windows. 네이티브 창 추적과 DXGI 색상 샘플링은 Windows 전용입니다. |
+| 실행 OS | Windows. 생성되는 라이브러리 패키지는 `os: ["win32"]`를 선언합니다. |
 | 저장소 개발 Node | `package.json` 기준 Node `>=20` |
 | 배포 라이브러리 Node | 생성된 패키지 기준 Node `>=18` |
 | Electron | 배포 라이브러리 peer dependency 기준 Electron `>=28` |
 | 패키지 매니저 | Yarn `1.22.22` 이상, Yarn classic만 사용 |
 | 네이티브 빌드 | `ch-overlay-node`, `dxgi-color-node` N-API 바이너리 필요 |
 
-> **지원 플랫폼**: 현재 **Windows 전용**입니다. macOS 지원은 로드맵 단계이며 아직 제공되지 않습니다(창 추적과 색상 캡처가 Win32/DXGI에 의존). 비-Windows에서 실행하면 컨트롤/오버레이 창은 생성되지만 네이티브 추적과 색상 샘플링은 비활성화됩니다(`trackingReady`/`dxgiColorReady`가 `false`).
+> **지원 플랫폼**: 현재 **Windows 전용**입니다. npm 배포용으로 생성되는 패키지는 `os: ["win32"]`라서 일반 설치 대상도 Windows입니다. 소스 체크아웃이나 강제 설치 환경에서 비-Windows로 실행되더라도 bridge는 크래시 대신 추적/색상 기능만 비활성화합니다(`trackingReady`/`dxgiColorReady`가 `false`). macOS 지원은 로드맵 단계이며 아직 제공되지 않습니다(창 추적과 색상 캡처가 Win32/DXGI에 의존).
 
 저장소 루트 패키지는 `private: true`입니다. npm에 올리거나 외부 앱에 설치하는 대상은 루트가 아니라 `yarn build:library:package`로 생성되는 `release/npm/library-package`입니다.
 
@@ -46,7 +46,7 @@
 
 기본 구성 요소:
 
-- `renderer.devServerUrl`: 개발 중 Vite/React dev server 주소입니다.
+- `renderer.devServerUrl`: 개발 중 Vite/React dev server 주소입니다. 생략하면 `http://localhost:3000`을 사용합니다.
 - `renderer.distIndexPath`: 패키징된 앱에서 로드할 renderer `index.html` 경로입니다.
 - `renderer.controlRoute`: 설정/대시보드 창 route입니다.
 - `renderer.overlayRoute`: 대상 창 위에 올라갈 overlay 창 route입니다.
@@ -136,11 +136,13 @@ await processTracking({
 개발 중에는 dev server를 사용하고, 배포 빌드에서는 `dist/index.html`을 쓰도록 명시하는 구성이 가장 일반적입니다.
 
 ```ts
-const isDev = process.env.NODE_ENV === 'development';
+import { app } from 'electron';
+
+const rendererDevServerUrl = app.isPackaged ? '' : 'http://localhost:3000';
 
 await processTracking({
   renderer: {
-    devServerUrl: isDev ? 'http://localhost:3000' : undefined,
+    devServerUrl: rendererDevServerUrl,
     distIndexPath: path.join(__dirname, '..', 'dist', 'index.html'),
     controlRoute: 'main',
     overlayRoute: 'overlay',
@@ -149,7 +151,7 @@ await processTracking({
 });
 ```
 
-`devServerUrl`을 `undefined`로 두거나 Electron이 packaged 상태이면 런타임은 `loadFile()`로 `distIndexPath`를 로드합니다. React Router를 쓰는 renderer는 `BrowserRouter`보다 `HashRouter`를 권장합니다.
+`renderer.devServerUrl`을 생략하거나 `undefined`로 두면 기본값인 `http://localhost:3000`이 사용됩니다. 패키징되지 않은 Electron 프로세스에서도 `distIndexPath`를 강제로 로드해야 한다면 `devServerUrl: ''`처럼 falsy string을 넘기세요. Electron이 packaged 상태이거나 `devServerUrl`이 falsy이면 런타임은 `loadFile()`로 `distIndexPath`를 로드합니다. React Router를 쓰는 renderer는 `BrowserRouter`보다 `HashRouter`를 권장합니다.
 
 ### Renderer route 최소 구현
 
@@ -207,7 +209,7 @@ export function App() {
 yarn add the-overlay
 ```
 
-소비 앱에는 Electron이 별도로 있어야 합니다. 생성 패키지는 `electron >=28`을 peer dependency로 요구합니다.
+소비 앱에는 Electron이 별도로 있어야 합니다. 생성 패키지는 Windows 전용(`os: ["win32"]`)이며, `electron >=28`을 peer dependency로 요구합니다.
 
 이 저장소에서 만든 tarball을 바로 시험하려면 먼저 라이브러리 패키지를 생성합니다.
 
@@ -343,9 +345,12 @@ interface OverlayRuntimeStartResult {
 사용 예:
 
 ```ts
+const rendererDevServerUrl =
+  process.env.NODE_ENV === 'development' ? 'http://localhost:3000' : '';
+
 const runtime = await processTracking({
   renderer: {
-    devServerUrl: process.env.NODE_ENV === 'development' ? 'http://localhost:3000' : undefined,
+    devServerUrl: rendererDevServerUrl,
     distIndexPath: path.join(__dirname, '../dist/index.html'),
     controlRoute: 'main',
     overlayRoute: 'overlay',
@@ -531,6 +536,8 @@ interface OverlayRendererOptions {
 | `controlRoute` | `main` |
 | `overlayRoute` | `overlay` |
 
+`renderer.devServerUrl`을 생략하거나 `undefined`로 두면 기본값인 `http://localhost:3000`이 적용됩니다.
+
 개발 중에는 `devServerUrl`의 hash route를 로드합니다.
 
 ```text
@@ -538,7 +545,7 @@ http://localhost:3000/#/main
 http://localhost:3000/#/overlay
 ```
 
-패키징된 앱이거나 `devServerUrl`이 없으면 `distIndexPath` 파일을 hash route와 함께 로드합니다.
+패키징된 앱이거나 `devServerUrl`이 falsy이면 `distIndexPath` 파일을 hash route와 함께 로드합니다. 패키징되지 않은 Electron 프로세스에서 파일 로드를 테스트하려면 `devServerUrl: ''`을 넘기세요.
 
 ```text
 dist/index.html#/main
@@ -858,6 +865,8 @@ processTracking({
 - `#/overlay` 같은 overlay route: 대상 창 위에 표시할 투명 UI, drag panel, screen color scan, hot zone 계산을 구현합니다.
 
 preload bridge가 있는 창에서만 `window.overlayAPI`가 존재합니다. 런타임이 만든 `controlWindow`와 `overlayWindow`에는 자동으로 주입되고, 직접 만든 `BrowserWindow`에서 쓰려면 main process에서 `resolvePreloadPath()`를 지정해야 합니다.
+
+패키지의 `index.d.ts`는 main process export(`processTracking`, `createOverlayRuntime` 등)를 타입으로 제공합니다. `window.overlayAPI`는 preload가 런타임에 주입하는 renderer bridge이므로 TypeScript renderer 앱에서는 아래 구조를 참고해 앱 쪽 ambient declaration을 따로 두세요.
 
 ### 전체 구조
 
@@ -1589,6 +1598,8 @@ import { processTracking } from 'the-overlay';
 ```js
 const { processTracking } = require('the-overlay');
 ```
+
+생성 패키지의 설치 조건은 Windows, Node `>=18`, Electron `>=28`입니다. 런타임 패키지에는 `dotenv`, `main/`, `native/`, 무결성/라이선스 공개 파일만 포함되며 README와 예제 renderer는 publish surface에 포함되지 않습니다.
 
 ## 문제 해결
 
