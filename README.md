@@ -1,8 +1,8 @@
 # the-overlay
 
-`the-overlay`는 Electron 앱에서 Windows 대상 프로세스/창을 추적하고, 해당 창 위에 투명 오버레이 창을 띄우는 런타임 라이브러리입니다.
+`the-overlay`는 Electron 앱에서 Windows/macOS 대상 프로세스/창을 추적하고, 해당 창 위에 투명 오버레이 창을 띄우는 런타임 라이브러리입니다.
 
-주 사용자는 Electron main process에서 `processTracking()`만 호출하면 됩니다. 런타임은 컨트롤 창과 오버레이 창을 만들고, Windows 네이티브 모듈로 대상 창의 포커스/이동/블러 이벤트를 추적한 뒤 오버레이 위치와 표시 상태를 동기화합니다.
+주 사용자는 Electron main process에서 `processTracking()`만 호출하면 됩니다. 런타임은 컨트롤 창과 오버레이 창을 만들고, 플랫폼 추적 backend로 대상 창의 포커스/이동/블러 이벤트를 추적한 뒤 오버레이 위치와 표시 상태를 동기화합니다.
 
 이 저장소는 두 역할을 함께 가집니다.
 
@@ -15,14 +15,14 @@
 
 | 구분 | 요구 사항 |
 | --- | --- |
-| 실행 OS | Windows. 생성되는 라이브러리 패키지는 `os: ["win32"]`를 선언합니다. |
+| 실행 OS | Windows, macOS. 생성되는 라이브러리 패키지는 `os: ["win32", "darwin"]`를 선언합니다. |
 | 저장소 개발 Node | `package.json` 기준 Node `>=20` |
 | 배포 라이브러리 Node | 생성된 패키지 기준 Node `>=18` |
 | Electron | 배포 라이브러리 peer dependency 기준 Electron `>=28` |
 | 패키지 매니저 | Yarn `1.22.22` 이상, Yarn classic만 사용 |
-| 네이티브 빌드 | `ch-overlay-node`, `dxgi-color-node` N-API 바이너리 필요 |
+| 네이티브 빌드 | Windows는 `ch-overlay-node`, `dxgi-color-node` N-API 바이너리 필요. macOS는 내장 Accessibility adapter와 런타임 컴파일되는 ScreenCaptureKit helper를 사용합니다. |
 
-> **지원 플랫폼**: 현재 **Windows 전용**입니다. npm 배포용으로 생성되는 패키지는 `os: ["win32"]`라서 일반 설치 대상도 Windows입니다. 소스 체크아웃이나 강제 설치 환경에서 비-Windows로 실행되더라도 bridge는 크래시 대신 추적/색상 기능만 비활성화합니다(`trackingReady`/`dxgiColorReady`가 `false`). macOS 지원은 로드맵 단계이며 아직 제공되지 않습니다(창 추적과 색상 캡처가 Win32/DXGI에 의존).
+> **지원 플랫폼**: Windows는 `ch-overlay-node` WinEvent hook으로 창 추적과 focus 복원을 처리하고, `dxgi-color-node`로 화면 색상 캡처를 제공합니다. macOS는 System Events/Accessibility 기반 window tracker로 창 추적과 focus 복원을 지원하고, ScreenCaptureKit helper로 화면 색상 캡처를 제공합니다. Linux는 지원하지 않습니다.
 
 저장소 루트 패키지는 `private: true`입니다. npm에 올리거나 외부 앱에 설치하는 대상은 루트가 아니라 `yarn build:library:package`로 생성되는 `release/npm/library-package`입니다.
 
@@ -50,7 +50,7 @@
 - `renderer.distIndexPath`: 패키징된 앱에서 로드할 renderer `index.html` 경로입니다.
 - `renderer.controlRoute`: 설정/대시보드 창 route입니다.
 - `renderer.overlayRoute`: 대상 창 위에 올라갈 overlay 창 route입니다.
-- `targets`: 추적할 Windows 창 제목 목록입니다.
+- `targets`: 추적할 창 제목 또는 앱 이름 목록입니다.
 
 `the-overlay`는 route를 hash route로 로드합니다. 예를 들어 `controlRoute: 'main'`, `overlayRoute: 'overlay'`면 개발 중에는 `http://localhost:3000/#/main`, `http://localhost:3000/#/overlay`가 로드됩니다.
 
@@ -209,7 +209,7 @@ export function App() {
 yarn add the-overlay
 ```
 
-소비 앱에는 Electron이 별도로 있어야 합니다. 생성 패키지는 Windows 전용(`os: ["win32"]`)이며, `electron >=28`을 peer dependency로 요구합니다.
+소비 앱에는 Electron이 별도로 있어야 합니다. 생성 패키지는 Windows/macOS용(`os: ["win32", "darwin"]`)이며, `electron >=28`을 peer dependency로 요구합니다.
 
 이 저장소에서 만든 tarball을 바로 시험하려면 먼저 라이브러리 패키지를 생성합니다.
 
@@ -286,8 +286,8 @@ yarn rust:security
 1. `.env` 파일을 로드합니다.
 2. 패키지 무결성 검사를 수행합니다.
 3. 라이선스 옵션이 있으면 토큰 또는 서버 응답을 검증합니다.
-4. `ch-overlay-node`를 초기화해 대상 창 추적을 준비합니다.
-5. `dxgi-color-node`를 초기화해 화면 색상 샘플링을 준비합니다.
+4. 플랫폼 추적 backend를 초기화해 대상 창 추적을 준비합니다.
+5. 현재 OS의 화면 색상 backend를 초기화해 색상 샘플링을 준비합니다.
 6. IPC handler를 등록합니다.
 7. 컨트롤 창과 오버레이 창을 생성합니다.
 8. `targets`가 있으면 네이티브 추적을 시작합니다.
@@ -341,6 +341,8 @@ interface OverlayRuntimeStartResult {
   forceFocusOverlay(): boolean;
 }
 ```
+
+`dxgiColorReady`는 기존 API 호환을 위해 유지되는 이름입니다. Windows에서는 DXGI 준비 여부, macOS에서는 ScreenCaptureKit helper 준비 여부를 의미합니다.
 
 사용 예:
 
@@ -400,7 +402,7 @@ const overlayRuntime = createOverlayRuntime({
 const result = await overlayRuntime.start();
 
 if (!result.trackingReady) {
-  console.warn('Windows native tracking is not available.');
+  console.warn('Overlay window tracking is not available.');
 }
 ```
 
@@ -1164,7 +1166,7 @@ await window.overlayAPI.window.setContentSize({
 
 ### `screenColor.isReady()`
 
-DXGI 색상 샘플링 native module 준비 여부를 반환합니다.
+현재 OS의 화면 색상 backend 준비 여부를 반환합니다. Windows는 `dxgi-color-node`, macOS는 ScreenCaptureKit helper를 사용합니다.
 
 ```ts
 const ready = await window.overlayAPI.screenColor.isReady();
@@ -1172,13 +1174,14 @@ const ready = await window.overlayAPI.screenColor.isReady();
 
 `false`인 경우:
 
-- Windows가 아닐 수 있습니다.
-- `dxgi-color-node` 바이너리가 없거나 로드에 실패했을 수 있습니다.
-- `yarn build:dxgi-color` 또는 `yarn build:native`가 필요할 수 있습니다.
+- 지원 OS가 아닐 수 있습니다.
+- Windows에서는 `dxgi-color-node` 바이너리가 없거나 로드에 실패했을 수 있습니다.
+- macOS에서는 Screen Recording 권한이 없거나 Xcode Command Line Tools의 `swiftc`를 사용할 수 없을 수 있습니다.
+- Windows native 빌드가 필요한 경우 `yarn build:dxgi-color` 또는 `yarn build:native`를 실행합니다.
 
 ### `screenColor.listDisplays()`
 
-DXGI가 인식한 display 목록을 반환합니다.
+현재 OS의 화면 색상 backend가 인식한 display 목록을 반환합니다.
 
 ```ts
 const displays = await window.overlayAPI.screenColor.listDisplays();
@@ -1236,7 +1239,7 @@ const color = await window.overlayAPI.screenColor.samplePoint({
 });
 ```
 
-이미 Windows physical pixel 좌표를 알고 있을 때만 사용하세요.
+이미 physical screen pixel 좌표를 알고 있을 때만 사용하세요.
 
 ### `screenColor.sampleClientAverageColor(region)`
 
@@ -1471,7 +1474,7 @@ async function endTransientControlInteraction() {
 
 ### DPI와 좌표 변환
 
-네이티브 추적과 DXGI capture는 physical screen pixel을 사용합니다.
+네이티브 추적과 화면 색상 capture backend는 physical screen pixel을 사용합니다.
 Electron `BrowserWindow`와 renderer DOM은 DIP/CSS pixel을 사용합니다.
 
 런타임의 기본 원칙:
@@ -1483,7 +1486,7 @@ Native focus/move physical rect
 
 Renderer client point/region
   -> Electron main screen.dipToScreenPoint()
-  -> DXGI physical point/region
+  -> screen color backend physical point/region
 ```
 
 DPI, 다중 모니터, 배율이 다른 모니터 이동을 다룰 때 이 좌표계를 섞지 않는 것이 중요합니다.
@@ -1504,9 +1507,9 @@ DPI, 다중 모니터, 배율이 다른 모니터 이동을 다룰 때 이 좌�
 | `#/main` | `renderer/src/pages/main/UserDashboard.jsx` |
 | `#/overlay` | `renderer/src/pages/GameOverlay/index.jsx` |
 
-### DXGI 색상 샘플링
+### 화면 색상 샘플링
 
-`dxgi-color-node`가 준비되면 renderer에서 화면 색상을 읽을 수 있습니다.
+색상 backend가 준비되면 renderer에서 화면 색상을 읽을 수 있습니다. Windows는 `dxgi-color-node`, macOS는 ScreenCaptureKit helper를 사용합니다.
 
 대표 사용처:
 
@@ -1553,15 +1556,17 @@ yarn build:library:package
 | `yarn start` | Vite `:3000` 실행 후 Electron 실행 |
 | `yarn build` | renderer를 `dist/`로 빌드 |
 | `yarn build:ch-overlay` | 창 추적 native module 빌드 |
-| `yarn build:dxgi-color` | DXGI 색상 native module 빌드 |
-| `yarn build:native` | 두 native module 모두 빌드 |
+| `yarn build:dxgi-color` | Windows DXGI 색상 native module 빌드 |
+| `yarn build:native` | Windows native module 모두 빌드 |
 | `yarn build:library:package` | 배포용 `the-overlay` 패키지 생성 |
 | `yarn validate:library-package` | 생성 패키지 구조/exports/무결성 검증 |
 | `yarn pack:library` | `the-overlay.tgz` 생성 |
 | `yarn pack:win` | unpacked Windows 앱 빌드 |
 | `yarn build:win` | Windows installer와 portable EXE 빌드 |
 | `yarn lint` | JS syntax와 release config 검증 |
-| `yarn test` | runtime, preload, native bridge, visibility, JS benchmark, Rust correctness 검증 |
+| `yarn test:renderer` | Vitest/jsdom으로 renderer React 테스트 실행 |
+| `yarn test:renderer:watch` | renderer 테스트 watch mode 실행 |
+| `yarn test` | runtime, preload, renderer, native bridge, visibility, JS benchmark, Rust correctness 검증 |
 | `yarn test:generated` | 라이브러리 패키지를 생성한 뒤 source/generated package 양쪽 회귀 검증 |
 | `yarn test:all` | `yarn test`와 `yarn test:generated`를 연속 실행 |
 | `yarn rust:quality` | Rust check/test, clippy, Criterion benchmark 실행 |
@@ -1599,7 +1604,7 @@ import { processTracking } from 'the-overlay';
 const { processTracking } = require('the-overlay');
 ```
 
-생성 패키지의 설치 조건은 Windows, Node `>=18`, Electron `>=28`입니다. 런타임 패키지에는 `dotenv`, `main/`, `native/`, 무결성/라이선스 공개 파일만 포함되며 README와 예제 renderer는 publish surface에 포함되지 않습니다.
+생성 패키지의 설치 조건은 Windows/macOS, Node `>=18`, Electron `>=28`입니다. 런타임 패키지에는 `dotenv`, `main/`, `native/`, 무결성/라이선스 공개 파일만 포함되며 README와 예제 renderer는 publish surface에 포함되지 않습니다.
 
 ## 문제 해결
 
@@ -1607,9 +1612,10 @@ const { processTracking } = require('the-overlay');
 
 확인할 것:
 
-- Windows에서 실행 중인지 확인합니다.
-- `yarn build:ch-overlay` 또는 `yarn build:native`를 실행했는지 확인합니다.
-- `targets`의 창 제목과 실제 대상 창 제목이 맞는지 확인합니다.
+- Windows 또는 macOS에서 실행 중인지 확인합니다.
+- Windows에서는 `yarn build:ch-overlay` 또는 `yarn build:native`를 실행했는지 확인합니다.
+- macOS에서는 시스템 설정에서 호스트 앱의 Accessibility 권한이 허용되어 있는지 확인합니다.
+- `targets`의 창 제목/앱 이름과 실제 대상이 맞는지 확인합니다.
 - `mode: 'exact'`가 너무 엄격하면 `mode: 'contains'`로 바꿔 봅니다.
 - `STRATUM_COMPAT_DEBUG=1`을 켜서 native bridge load 실패 로그를 확인합니다.
 
@@ -1636,7 +1642,8 @@ const { processTracking } = require('the-overlay');
 확인할 것:
 
 - `await window.overlayAPI.screenColor.isReady()`가 `true`인지 확인합니다.
-- `yarn build:dxgi-color` 또는 `yarn build:native`를 실행했는지 확인합니다.
+- Windows에서는 `yarn build:dxgi-color` 또는 `yarn build:native`를 실행했는지 확인합니다.
+- macOS에서는 System Settings > Privacy & Security > Screen Recording에서 실행 중인 Electron/터미널 앱에 권한을 부여한 뒤 재시작합니다.
 - client 좌표를 넘기는 경우 `sampleClientPoint()` 또는 `captureClientRegionRaw()`를 사용합니다.
 - physical screen 좌표를 직접 넘기는 경우에만 `samplePoint()` 또는 `captureRegionRaw()`를 사용합니다.
 

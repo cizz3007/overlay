@@ -5,9 +5,12 @@ const DXGI_COLOR_NODE_PATH = path.join(__dirname, '..', 'native', 'dxgi-color-no
 // Mirror of the native dxgi-color-node cap. Guards the multi-display stitch path,
 // which allocates Buffer.alloc(stride * height) in JS before calling native.
 const MAX_CAPTURE_DIMENSION = 16384;
+const DISPLAY_CACHE_TTL_MS = 1000;
 
 let nativeModule = null;
 let nativeReady = false;
+let normalizedDisplayCache = [];
+let normalizedDisplayCacheAt = 0;
 
 function normalizeInteger(value, name) {
   const numericValue = Number(value);
@@ -87,8 +90,22 @@ function normalizeDisplay(display) {
   };
 }
 
+function normalizeDisplayList(displays) {
+  return displays.map(normalizeDisplay).filter(Boolean);
+}
+
 function listNormalizedDisplays() {
-  return nativeModule.listDisplays().map(normalizeDisplay).filter(Boolean);
+  const now = Date.now();
+  if (
+    normalizedDisplayCacheAt > 0 &&
+    now - normalizedDisplayCacheAt <= DISPLAY_CACHE_TTL_MS
+  ) {
+    return normalizedDisplayCache;
+  }
+
+  normalizedDisplayCache = normalizeDisplayList(nativeModule.listDisplays());
+  normalizedDisplayCacheAt = now;
+  return normalizedDisplayCache;
 }
 
 function regionFitsDisplay(region, display) {
@@ -158,6 +175,8 @@ function colorToHex(r, g, b) {
 function init() {
   nativeModule = null;
   nativeReady = false;
+  normalizedDisplayCache = [];
+  normalizedDisplayCacheAt = 0;
 
   if (process.platform !== 'win32') {
     return false;
@@ -194,7 +213,10 @@ function isReady() {
 
 function listDisplays() {
   ensureReady();
-  return nativeModule.listDisplays();
+  const displays = nativeModule.listDisplays();
+  normalizedDisplayCache = normalizeDisplayList(displays);
+  normalizedDisplayCacheAt = Date.now();
+  return displays;
 }
 
 function samplePoint(point) {
@@ -267,10 +289,14 @@ function captureRegionRaw(region) {
 
 function releaseSessions() {
   if (!nativeModule || typeof nativeModule.releaseSessions !== 'function') {
+    normalizedDisplayCache = [];
+    normalizedDisplayCacheAt = 0;
     return;
   }
 
   nativeModule.releaseSessions();
+  normalizedDisplayCache = [];
+  normalizedDisplayCacheAt = 0;
 }
 
 process.once('exit', () => {

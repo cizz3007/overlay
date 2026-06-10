@@ -29,27 +29,42 @@ await build({
   charset: 'ascii',
 });
 
+await build({
+  entryPoints: [path.join(projectRoot, 'main', 'macos-window-tracker.js')],
+  outfile: path.join(outDir, 'macos-window-tracker.js'),
+  bundle: false,
+  platform: 'node',
+  format: 'cjs',
+  target: 'node18',
+  minify: true,
+  legalComments: 'none',
+  sourcemap: false,
+  charset: 'ascii',
+});
+
 const publishPackage = {
   name: packageName,
   version: rootPackage.version || '0.0.0',
-  description: 'Bundled and minified Windows overlay tracking bridge (ch-overlay-node) for Electron apps.',
+  description: 'Bundled and minified overlay tracking bridge for Electron apps.',
   main: './index.cjs',
   type: 'commonjs',
   exports: {
     '.': './index.cjs',
   },
-  os: ['win32'],
+  os: ['win32', 'darwin'],
   engines: {
     node: '>=18',
   },
   files: [
     'index.cjs',
+    'macos-window-tracker.js',
     'README.md',
   ],
   keywords: [
     'electron',
     'overlay',
     'windows',
+    'macos',
     'tracking',
     'ch-overlay',
   ],
@@ -58,7 +73,7 @@ const publishPackage = {
 
 const readme = `# ${packageName}
 
-Bundled/minified Windows overlay tracking bridge (\`ch-overlay-node\`) extracted from the project's \`main\` runtime.
+Bundled/minified overlay tracking bridge extracted from the project's \`main\` runtime.
 
 ## Install
 
@@ -80,7 +95,8 @@ overlayCompat.startTracking([{ name: 'Notepad', mode: 'contains' }], (event) => 
 
 ## Notes
 
-- This package ships only the bundled JS bridge. You must ship \`ch-overlay-node\` \`.node\` binaries separately (same paths as the source app) or rebuild them with \`yarn build:ch-overlay\`.
+- On Windows, you must ship \`ch-overlay-node\` \`.node\` binaries separately (same paths as the source app) or rebuild them with \`yarn build:ch-overlay\`.
+- On macOS, tracking uses the bundled Accessibility adapter and requires Accessibility permission for the host app.
 `;
 
 await writeFile(path.join(outDir, 'package.json'), `${JSON.stringify(publishPackage, null, 2)}\n`, 'utf8');

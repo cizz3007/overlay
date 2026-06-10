@@ -9,7 +9,7 @@ It combines:
 - `Electron` main process for native windows and IPC
 - `React + Vite` renderer for overlay UI and control UI
 - `main/runtime.js` for the public `processTracking()` runtime
-- local native bridges for Windows target window tracking, focus recovery, and DXGI color capture
+- local/native bridges for Windows and macOS target window tracking, focus recovery, and screen color capture
 
 The root package is private. The publishable library surface is generated into
 `release/npm/library-package` by `yarn build:library:package`.
@@ -24,8 +24,8 @@ The root package is private. The publishable library surface is generated into
 | Router | `react-router-dom` 6 | Uses `HashRouter` so Electron can load `#/main` and `#/overlay` |
 | Drag UI | `react-draggable` | Two draggable overlay panels |
 | Overlay runtime | `main/runtime.js` | Exposes `processTracking()` and creates control/overlay windows |
-| Native overlay bridge | `main/ch-overlay-bridge.js` + `native/ch-overlay-node` (N-API) | Windows window tracking via WinEvent; bridge loads the built `.node` binary |
-| Color capture bridge | `main/dxgi-color-bridge.js` + `native/dxgi-color-node` (N-API) | Windows DXGI color sampling and raw region capture |
+| Native overlay bridge | `main/ch-overlay-bridge.js` + `native/ch-overlay-node` (N-API) + `main/macos-window-tracker.js` | Windows window tracking via WinEvent; macOS tracking via Accessibility/System Events |
+| Color capture bridge | `main/screen-color-bridge.js` + `main/dxgi-color-bridge.js` + `main/macos-screen-color-bridge.js` | Windows DXGI color sampling and macOS ScreenCaptureKit color sampling |
 
 ## 3. Directory Map
 
@@ -34,7 +34,11 @@ The root package is private. The publishable library surface is generated into
 | `main/index.js` | Electron main process entry point |
 | `main/runtime.js` | Reusable overlay runtime and public `processTracking()` implementation |
 | `main/ch-overlay-bridge.js` | JavaScript loader/adapter for `ch-overlay-node` |
+| `main/macos-window-tracker.js` | macOS Accessibility/System Events tracker adapter |
+| `main/screen-color-bridge.js` | OS selector for screen color capture backends |
 | `main/dxgi-color-bridge.js` | JavaScript loader/adapter for `dxgi-color-node` |
+| `main/macos-screen-color-bridge.js` | JavaScript adapter for the ScreenCaptureKit Swift helper |
+| `main/macos-screen-color-helper.swift` | ScreenCaptureKit helper source compiled at runtime on macOS |
 | `main/integrity.js` | Package integrity manifest verification |
 | `main/license.js` | Optional signed license-token/server-response verification |
 | `main/preload.js` | Safe renderer bridge via `contextBridge` |
@@ -462,7 +466,7 @@ flowchart LR
 What the app does today:
 
 1. Launches a normal dashboard window and a hidden overlay window
-2. Initializes `ch-overlay-node` and `dxgi-color-node` through runtime bridges when available
+2. Initializes the platform tracking and screen color bridges when available
 3. Starts tracking the target window list passed to `processTracking()`
 4. When a target is focused or moved, resizes the overlay to match it
 5. Lets the overlay stay click-through until the cursor reaches a marked UI zone
@@ -533,14 +537,15 @@ Production packaging would usually add:
 - code signing configuration
 - versioning/release policy
 
-### 10.9 Native robustness (ch-overlay / dxgi-color-node)
+### 10.9 Platform tracking and native robustness
 
-The native layer is Windows-only by design; macOS is a roadmap item. Recent hardening:
+Windows uses the native `ch-overlay-node` and `dxgi-color-node` bridges. macOS window tracking uses the JS Accessibility/System Events adapter in `main/macos-window-tracker.js`, and macOS color capture uses the ScreenCaptureKit helper backend in `main/macos-screen-color-bridge.js`. Recent hardening:
 
 - **Focus restoration** (`focusLastTarget`) validates the remembered HWND before use: a destroyed/recycled or overlay-owned handle is dropped and `false` is returned instead of foregrounding an unrelated window. Activation uses an `AttachThreadInput` + `AllowSetForegroundWindow` sequence to bypass the Windows foreground lock, so it succeeds more reliably than a bare `SetForegroundWindow`.
+- **macOS tracking** polls the frontmost Accessibility window, matches `targets` against the window title or app name, and emits the same `focus` / `move` / `blur` payload shape as the Windows tracker.
 - **Title matching** reads the full window title via `GetWindowTextLengthW` (no fixed 512-char buffer), so `exact` matches work for long titles.
 - **Overlay identity** (PID/HWND) is seeded before the tracker thread starts, removing a brief window where the overlay could track itself.
-- **DXGI capture** rejects regions beyond a dimension/byte cap (`MAX_CAPTURE_DIMENSION` / `MAX_CAPTURE_BYTES`) with a clean error instead of overflowing or aborting the process (the crate is built with `panic = "abort"`). The JS bridge mirrors the cap to guard the multi-display stitch path.
+- **Screen color capture** rejects regions beyond a dimension/byte cap (`MAX_CAPTURE_DIMENSION` / `MAX_CAPTURE_BYTES`) with a clean error instead of overflowing or aborting the process. Windows uses DXGI through `dxgi-color-node`; macOS uses ScreenCaptureKit through a runtime-compiled Swift helper.
 
 ## 11. Recommended Extension Points
 

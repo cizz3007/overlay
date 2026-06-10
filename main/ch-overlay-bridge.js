@@ -10,11 +10,26 @@ const VALID_MODES = new Set(Object.values(Mode));
 let overlayHwnd = 0;
 let overlayPid = 0;
 
-/** `ch-overlay-node` loaded successfully. */
+/** Platform tracking backend loaded successfully. */
 let useNativeTracking = false;
 let nativeModule = null;
+let nativeModuleName = '';
 
 const CH_OVERLAY_NODE_PATH = path.join(__dirname, '..', 'native', 'ch-overlay-node', 'index.js');
+const MACOS_WINDOW_TRACKER_PATH = path.join(__dirname, 'macos-window-tracker.js');
+
+const PLATFORM_BACKENDS = {
+  win32: {
+    name: 'ch-overlay-node',
+    path: CH_OVERLAY_NODE_PATH,
+    hint: 'Ensure Windows and run: npm run build:ch-overlay',
+  },
+  darwin: {
+    name: 'macos-window-tracker',
+    path: MACOS_WINDOW_TRACKER_PATH,
+    hint: 'Ensure macOS Accessibility permission is granted for the host app',
+  },
+};
 
 function stopNativeTracking() {
   const native = nativeModule;
@@ -27,6 +42,10 @@ function stopNativeTracking() {
   } catch (error) {
     debugLog('Native stopTracking failed', error);
   }
+}
+
+function getBackendConfig() {
+  return PLATFORM_BACKENDS[process.platform] || null;
 }
 
 function isDebugEnabled() {
@@ -81,32 +100,35 @@ function normalizeTargets(targets) {
 }
 
 /**
- * Load `ch-overlay-node` on Windows. Returns false on non-Windows or if the module is missing / broken.
+ * Load the platform tracking backend. Returns false when the OS is unsupported or the backend is missing / broken.
  */
 function init(licenseKey) {
   stopNativeTracking();
 
   useNativeTracking = false;
   nativeModule = null;
+  nativeModuleName = '';
 
-  if (process.platform !== 'win32') {
-    debugLog('ch-overlay-node is Windows-only');
+  const backendConfig = getBackendConfig();
+  if (!backendConfig) {
+    debugLog(`No tracking backend for platform ${process.platform}`);
     return false;
   }
 
   try {
-    const ch = require(CH_OVERLAY_NODE_PATH);
+    const ch = require(backendConfig.path);
     if (ch && typeof ch.startTracking === 'function') {
       nativeModule = ch;
+      nativeModuleName = backendConfig.name;
       useNativeTracking = true;
       if (typeof ch.init === 'function') {
         ch.init(typeof licenseKey === 'string' ? licenseKey : undefined);
       }
-      debugLog('Using ch-overlay-node (WinEvent hooks, no injection)');
+      debugLog(`Using ${backendConfig.name}`);
       return true;
     }
   } catch (error) {
-    debugLog('ch-overlay-node missing. Build: npm run build:ch-overlay', error);
+    debugLog(`${backendConfig.name} missing or failed to load. ${backendConfig.hint}`, error);
   }
 
   return false;
@@ -192,8 +214,11 @@ function startTracking(targets, callback) {
   }
 
   if (!useNativeTracking || !nativeModule || typeof nativeModule.startTracking !== 'function') {
+    const backendConfig = getBackendConfig();
+    const moduleName = nativeModuleName || backendConfig?.name || 'tracking backend';
+    const hint = backendConfig?.hint || `Unsupported platform: ${process.platform}`;
     throw new Error(
-      'ch-overlay-node is not loaded. Ensure Windows and run: npm run build:ch-overlay',
+      `${moduleName} is not loaded. ${hint}`,
     );
   }
 

@@ -6,6 +6,7 @@ import {
   blurEvent,
   createRuntimeHarness,
   focusEvent,
+  moveEvent,
   startRuntime,
   wait,
 } from './test-harness/overlay-runtime-harness.mjs';
@@ -211,6 +212,21 @@ async function assertInputModeAndInteractionControls(runtimePath) {
   assert.equal(harness.overlayWindow.isVisible(), true);
 }
 
+async function assertTrackingBoundsAreDeduplicated(runtimePath) {
+  const harness = createRuntimeHarness(runtimePath);
+  const { runtime } = await startRuntime(harness);
+
+  runtime.setOverlayVisibilityIntent(true);
+  harness.emitTracking(focusEvent({ x: 10, y: 20, width: 800, height: 600 }));
+  const afterFocusBoundsWrites = harness.overlayWindow.boundsHistory.length;
+
+  harness.emitTracking(moveEvent({ x: 10, y: 20, width: 800, height: 600 }));
+  assert.equal(harness.overlayWindow.boundsHistory.length, afterFocusBoundsWrites);
+
+  harness.emitTracking(moveEvent({ x: 12, y: 24, width: 800, height: 600 }));
+  assert.equal(harness.overlayWindow.boundsHistory.length, afterFocusBoundsWrites + 1);
+}
+
 async function assertDxgiClientCoordinatesAndWindowSizing(runtimePath) {
   const harness = createRuntimeHarness(runtimePath, {
     dxgiColorReady: true,
@@ -295,6 +311,7 @@ const tests = [
   assertVisibilityMethodsAndCompatState,
   assertVisibilityCallbacksGateShowAndHide,
   assertInputModeAndInteractionControls,
+  assertTrackingBoundsAreDeduplicated,
   assertDxgiClientCoordinatesAndWindowSizing,
   assertRendererTargetNotificationsDriveControlledState,
 ];
@@ -305,4 +322,3 @@ for (const runtimeTarget of getRuntimeTargets()) {
   }
   console.log(`Validated ${tests.length} runtime feature scenarios (${runtimeTarget.name}).`);
 }
-

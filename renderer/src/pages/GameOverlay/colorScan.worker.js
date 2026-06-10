@@ -4,7 +4,11 @@ const MAX_ANALYSIS_PIXELS = 320000;
 const MAX_MATCHED_SAMPLES = 50000;
 const MAX_BUCKET_GROUPS = 2400;
 
-const toHex = ({ r, g, b }) => `#${[r, g, b].map((channel) => channel.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+const byteToHex = (channel) => channel.toString(16).padStart(2, '0').toUpperCase();
+
+const toHex = ({ r, g, b }) => `#${byteToHex(r)}${byteToHex(g)}${byteToHex(b)}`;
+
+const toHexChannels = (r, g, b) => `#${byteToHex(r)}${byteToHex(g)}${byteToHex(b)}`;
 
 const srgbByteToLinear = (channel) => {
   const normalized = channel / 255;
@@ -13,7 +17,7 @@ const srgbByteToLinear = (channel) => {
     : ((normalized + 0.055) / 1.055) ** 2.4;
 };
 
-const rgbToLab = ({ r, g, b }) => {
+const rgbToLabChannels = (r, g, b) => {
   const linearR = srgbByteToLinear(r);
   const linearG = srgbByteToLinear(g);
   const linearB = srgbByteToLinear(b);
@@ -47,20 +51,7 @@ const rgbToLab = ({ r, g, b }) => {
   };
 };
 
-const getFastColorDifference = (sample, target) => {
-  const deltaR = Math.abs(sample.r - target.r);
-  const deltaG = Math.abs(sample.g - target.g);
-  const deltaB = Math.abs(sample.b - target.b);
-
-  return {
-    deltaR,
-    deltaG,
-    deltaB,
-    maxChannelDelta: Math.max(deltaR, deltaG, deltaB),
-    meanChannelDelta: (deltaR + deltaG + deltaB) / 3,
-    rgbDistanceSquared: (deltaR ** 2) + (deltaG ** 2) + (deltaB ** 2),
-  };
-};
+const rgbToLab = ({ r, g, b }) => rgbToLabChannels(r, g, b);
 
 const getDeltaE76 = (sample, targetLab) => {
   const sampleLab = rgbToLab(sample);
@@ -70,31 +61,45 @@ const getDeltaE76 = (sample, targetLab) => {
   return Math.sqrt((deltaL ** 2) + (deltaA ** 2) + (deltaB ** 2));
 };
 
-const colorsMatch = (
-  sample,
-  target,
+const getDeltaE76Channels = (r, g, b, targetLab) => {
+  const sampleLab = rgbToLabChannels(r, g, b);
+  const deltaL = sampleLab.l - targetLab.l;
+  const deltaA = sampleLab.a - targetLab.a;
+  const deltaB = sampleLab.b - targetLab.b;
+  return Math.sqrt((deltaL ** 2) + (deltaA ** 2) + (deltaB ** 2));
+};
+
+const colorsMatchByDeltas = (
+  r,
+  g,
+  b,
+  deltaR,
+  deltaG,
+  deltaB,
+  maxChannelDelta,
+  meanChannelDelta,
+  rgbDistanceSquared,
   tolerance,
   targetLab,
-  fastDifference = getFastColorDifference(sample, target),
 ) => {
   if (tolerance <= 0) {
-    return fastDifference.maxChannelDelta === 0;
+    return maxChannelDelta === 0;
   }
 
-  if (fastDifference.maxChannelDelta <= tolerance) {
+  if (maxChannelDelta <= tolerance) {
     return true;
   }
 
-  if (fastDifference.meanChannelDelta > Math.max(1, tolerance * 1.2)) {
+  if (meanChannelDelta > Math.max(1, tolerance * 1.2)) {
     return false;
   }
 
-  const rgbDistance = Math.sqrt(fastDifference.rgbDistanceSquared);
+  const rgbDistance = Math.sqrt(rgbDistanceSquared);
   if (rgbDistance > Math.max(1, tolerance * 1.8)) {
     return false;
   }
 
-  return getDeltaE76(sample, targetLab) <= Math.max(2.5, tolerance * 1.65);
+  return getDeltaE76Channels(r, g, b, targetLab) <= Math.max(2.5, tolerance * 1.65);
 };
 
 const getAnalysisStep = (capture, maxAnalysisPixels = MAX_ANALYSIS_PIXELS) => {
@@ -277,6 +282,10 @@ const analyzeColorCapture = ({
   const scanStep = getAnalysisStep(capture, maxAnalysisPixels);
   const bucketSize = COLOR_BLOB_BUCKET_SIZE * scanStep;
   const bucketMap = new Map();
+  const hasExcludeRects = Array.isArray(excludeRects) && excludeRects.length > 0;
+  const targetR = targetColor.r;
+  const targetG = targetColor.g;
+  const targetB = targetColor.b;
   let totalMatches = 0;
   let nearestSample = null;
   let truncatedReason = '';
@@ -285,40 +294,69 @@ const analyzeColorCapture = ({
   for (let y = 0; y < capture.height; y += scanStep) {
     const rowOffset = y * capture.stride;
     for (let x = 0; x < capture.width; x += scanStep) {
-      const isExcluded = excludeRects.some((rect) => (
-        x >= rect.left &&
-        x < rect.right &&
-        y >= rect.top &&
-        y < rect.bottom
-      ));
+      let isExcluded = false;
+      if (hasExcludeRects) {
+        for (let rectIndex = 0; rectIndex < excludeRects.length; rectIndex += 1) {
+          const rect = excludeRects[rectIndex];
+          if (
+            x >= rect.left &&
+            x < rect.right &&
+            y >= rect.top &&
+            y < rect.bottom
+          ) {
+            isExcluded = true;
+            break;
+          }
+        }
+      }
       if (isExcluded) {
         continue;
       }
 
       const offset = rowOffset + (x * 4);
-      const sample = {
-        r: bytes[offset],
-        g: bytes[offset + 1],
-        b: bytes[offset + 2],
-      };
-      const fastDifference = getFastColorDifference(sample, targetColor);
+      const sampleR = bytes[offset];
+      const sampleG = bytes[offset + 1];
+      const sampleB = bytes[offset + 2];
+      const deltaR = Math.abs(sampleR - targetR);
+      const deltaG = Math.abs(sampleG - targetG);
+      const deltaB = Math.abs(sampleB - targetB);
+      const maxChannelDelta = Math.max(deltaR, deltaG, deltaB);
+      const meanChannelDelta = (deltaR + deltaG + deltaB) / 3;
+      const rgbDistanceSquared = (deltaR ** 2) + (deltaG ** 2) + (deltaB ** 2);
 
       if (
         !nearestSample ||
-        fastDifference.rgbDistanceSquared < nearestSample.rgbDistanceSquared
+        rgbDistanceSquared < nearestSample.rgbDistanceSquared
       ) {
         nearestSample = {
-          ...fastDifference,
+          deltaR,
+          deltaG,
+          deltaB,
+          maxChannelDelta,
+          meanChannelDelta,
+          rgbDistanceSquared,
           clientX: Math.round(clientRegion.x + (x * ratioX)),
           clientY: Math.round(clientRegion.y + (y * ratioY)),
           screenX: screenRegion.x + x,
           screenY: screenRegion.y + y,
-          colorHex: toHex(sample),
-          sample,
+          colorHex: toHexChannels(sampleR, sampleG, sampleB),
+          sample: { r: sampleR, g: sampleG, b: sampleB },
         };
       }
 
-      if (!colorsMatch(sample, targetColor, tolerance, targetLab, fastDifference)) {
+      if (!colorsMatchByDeltas(
+        sampleR,
+        sampleG,
+        sampleB,
+        deltaR,
+        deltaG,
+        deltaB,
+        maxChannelDelta,
+        meanChannelDelta,
+        rgbDistanceSquared,
+        tolerance,
+        targetLab,
+      )) {
         continue;
       }
 
@@ -327,20 +365,24 @@ const analyzeColorCapture = ({
       const bucketX = Math.floor(x / bucketSize);
       const bucketY = Math.floor(y / bucketSize);
       const bucketKey = makeBucketKey(bucketX, bucketY);
-      const bucket = bucketMap.get(bucketKey) || {
-        bucketX,
-        bucketY,
-        minX: x,
-        minY: y,
-        maxX: x,
-        maxY: y,
-        sampleCount: 0,
-        sumX: 0,
-        sumY: 0,
-        sumR: 0,
-        sumG: 0,
-        sumB: 0,
-      };
+      let bucket = bucketMap.get(bucketKey);
+      if (!bucket) {
+        bucket = {
+          bucketX,
+          bucketY,
+          minX: x,
+          minY: y,
+          maxX: x,
+          maxY: y,
+          sampleCount: 0,
+          sumX: 0,
+          sumY: 0,
+          sumR: 0,
+          sumG: 0,
+          sumB: 0,
+        };
+        bucketMap.set(bucketKey, bucket);
+      }
 
       bucket.minX = Math.min(bucket.minX, x);
       bucket.minY = Math.min(bucket.minY, y);
@@ -349,10 +391,9 @@ const analyzeColorCapture = ({
       bucket.sampleCount += 1;
       bucket.sumX += x;
       bucket.sumY += y;
-      bucket.sumR += sample.r;
-      bucket.sumG += sample.g;
-      bucket.sumB += sample.b;
-      bucketMap.set(bucketKey, bucket);
+      bucket.sumR += sampleR;
+      bucket.sumG += sampleG;
+      bucket.sumB += sampleB;
 
       if (totalMatches >= MAX_MATCHED_SAMPLES) {
         truncatedReason = 'too-many-matches';

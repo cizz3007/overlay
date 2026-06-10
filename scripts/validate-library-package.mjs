@@ -61,6 +61,12 @@ assert(publishPackage.type === 'commonjs', 'Generated package must keep CommonJS
 assert(publishPackage.main === './index.cjs', 'Generated package must expose a CommonJS entry.');
 assert(publishPackage.module === './index.mjs', 'Generated package must expose an ESM entry.');
 assert(publishPackage.types === './index.d.ts', 'Generated package must expose TypeScript declarations.');
+assert(
+  Array.isArray(publishPackage.os) &&
+    publishPackage.os.includes('win32') &&
+    publishPackage.os.includes('darwin'),
+  'Generated package must support both win32 and darwin install targets.',
+);
 assert(publishPackage.exports?.['.']?.require === './index.cjs', 'Package exports must include the CJS entry.');
 assert(publishPackage.exports?.['.']?.import === './index.mjs', 'Package exports must include the ESM entry.');
 assert(publishPackage.exports?.['.']?.types === './index.d.ts', 'Package exports must include types.');
@@ -77,7 +83,11 @@ for (const requiredFile of [
   'main/runtime.js',
   'main/preload.js',
   'main/ch-overlay-bridge.js',
+  'main/macos-window-tracker.js',
+  'main/screen-color-bridge.js',
   'main/dxgi-color-bridge.js',
+  'main/macos-screen-color-bridge.js',
+  'main/macos-screen-color-helper.swift',
   'main/integrity.js',
   'main/license.js',
   'native/ch-overlay-node/index.js',
@@ -107,6 +117,7 @@ for (const requiredRuntimeString of [
   'keep-window-visible',
   'iride:overlay-visibility',
   'iride:game-active',
+  'screen-color-bridge',
 ]) {
   assert(
     runtimeSource.includes(requiredRuntimeString),
@@ -151,7 +162,8 @@ for (const requiredTypeString of [
 const allowedFilePatterns = [
   /^index\.(?:cjs|mjs|d\.ts)$/,
   /^package\.json$/,
-  /^main\/(?:runtime|preload|ch-overlay-bridge|dxgi-color-bridge|integrity|license)\.js$/,
+  /^main\/(?:runtime|preload|ch-overlay-bridge|macos-window-tracker|screen-color-bridge|dxgi-color-bridge|macos-screen-color-bridge|integrity|license)\.js$/,
+  /^main\/macos-screen-color-helper\.swift$/,
   /^native\/(?:ch-overlay-node|dxgi-color-node)\/(?:index\.js|index\.d\.ts|package\.json|[^/]+\.node)$/,
   /^INTEGRITY\.json$/,
   /^INTEGRITY\.pub\.pem$/,
@@ -166,14 +178,33 @@ for (const file of files) {
   );
 }
 
+const hasChOverlayNativeBinding = files.some((file) => /^native\/ch-overlay-node\/[^/]+\.node$/.test(file));
+if (process.platform === 'win32') {
+  assert(
+    hasChOverlayNativeBinding,
+    'Missing ch-overlay native .node binding in the library package.',
+  );
+} else if (!hasChOverlayNativeBinding) {
+  console.warn(
+    'Warning: ch-overlay native .node binding is not present; Windows tracking requires building it on Windows.',
+  );
+}
 assert(
-  files.some((file) => /^native\/ch-overlay-node\/[^/]+\.node$/.test(file)),
-  'Missing ch-overlay native .node binding in the library package.',
+  fileSet.has('main/macos-screen-color-helper.swift'),
+  'Missing ScreenCaptureKit helper source in the library package.',
 );
-assert(
-  files.some((file) => /^native\/dxgi-color-node\/[^/]+\.node$/.test(file)),
-  'Missing dxgi-color native .node binding in the library package.',
-);
+
+const hasDxgiNativeBinding = files.some((file) => /^native\/dxgi-color-node\/[^/]+\.node$/.test(file));
+if (process.platform === 'win32') {
+  assert(
+    hasDxgiNativeBinding,
+    'Missing dxgi-color native .node binding in the library package.',
+  );
+} else if (!hasDxgiNativeBinding) {
+  console.warn(
+    'Warning: dxgi-color native .node binding is not present; Windows color capture requires building it on Windows.',
+  );
+}
 
 const forbiddenPatterns = [
   /^README\.md$/,

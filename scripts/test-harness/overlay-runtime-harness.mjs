@@ -329,7 +329,10 @@ export function createRuntimeHarness(runtimePath, options = {}) {
     if (parent?.filename === resolvedRuntimePath && request === './ch-overlay-bridge') {
       return stratumOverlay;
     }
-    if (parent?.filename === resolvedRuntimePath && request === './dxgi-color-bridge') {
+    if (
+      parent?.filename === resolvedRuntimePath &&
+      (request === './screen-color-bridge' || request === './dxgi-color-bridge')
+    ) {
       return dxgiColor;
     }
     if (parent?.filename === resolvedRuntimePath && request === './integrity') {
@@ -452,4 +455,3 @@ export function lastVisibilityState(harness) {
   assert.ok(visibilityEvents.length > 0, 'expected at least one visibility-state event');
   return visibilityEvents[visibilityEvents.length - 1].payload.state;
 }
-

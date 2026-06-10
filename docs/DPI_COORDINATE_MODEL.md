@@ -9,7 +9,7 @@ The runtime crosses three coordinate spaces.
 
 | Space | Owner | Unit | Used for |
 | --- | --- | --- | --- |
-| Physical screen pixels | Win32 / DWM / DXGI | physical pixel | target window bounds, cursor samples, color sampling |
+| Physical screen pixels | Win32 / DWM / DXGI / ScreenCaptureKit | physical pixel | target window bounds, cursor samples, color sampling |
 | Logical pixels / DPI-scaled coordinates | Windows DPI virtualization | depends on caller DPI awareness | compatibility layer that must be avoided for tracker output |
 | DIP | Electron / Chromium | device-independent pixel | `BrowserWindow.setBounds()`, `Display.bounds`, renderer CSS layout |
 
@@ -113,10 +113,10 @@ Known limitation:
 
 For the intended overlay use case, the target window should be considered attached to the display containing most of the target rect.
 
-## DXGI Color Sampling
+## Screen Color Sampling
 
-DXGI capture and color sampling operate in physical pixels.
-Renderer client points or regions must be converted from Electron DIP/client coordinates to physical screen coordinates before calling `dxgi-color-node`.
+Screen color capture and sampling operate in physical pixels.
+Renderer client points or regions must be converted from Electron DIP/client coordinates to physical screen coordinates before calling the active backend. Windows uses `dxgi-color-node`; macOS uses the ScreenCaptureKit helper.
 
 Current path:
 
@@ -124,7 +124,7 @@ Current path:
 renderer client region
   -> hostWindow.getContentBounds() in DIP
   -> screen.dipToScreenPoint()
-  -> dxgiColor.sample/capture in physical pixels
+  -> screenColor.sample/capture in physical pixels
 ```
 
 This is the inverse of the overlay bounds path.
@@ -141,7 +141,7 @@ Use this checklist when changing tracking, bounds conversion, or renderer hit te
 6. Test with two monitors using different scale factors.
 7. Move the target window between monitors and confirm the overlay stays aligned.
 8. Confirm cursor hot zones with elements marked by `data-stratum-id`.
-9. Confirm DXGI client-region sampling still targets the same visible pixels.
+9. Confirm client-region color sampling still targets the same visible pixels on the active OS backend.
 
 ## Rules for Future Changes
 

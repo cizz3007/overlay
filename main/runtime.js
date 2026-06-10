@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 
 const stratumOverlay = require('./ch-overlay-bridge');
-const dxgiColor = require('./dxgi-color-bridge');
+const screenColor = require('./screen-color-bridge');
 const { verifyPackagedArtifacts } = require('./integrity');
 const { resolveLicense } = require('./license');
 
@@ -330,6 +330,17 @@ function createOverlayRuntime(userOptions = {}) {
     };
   }
 
+  function rectsEqual(left, right) {
+    return (
+      !!left &&
+      !!right &&
+      left.x === right.x &&
+      left.y === right.y &&
+      left.width === right.width &&
+      left.height === right.height
+    );
+  }
+
   function physicalScreenRectFromEvent(event) {
     return {
       x: normalizeInteger(event.x),
@@ -394,7 +405,7 @@ function createOverlayRuntime(userOptions = {}) {
     return true;
   }
 
-  function showOverlay(reason, event) {
+  function showOverlay(reason, event, showOptions = {}) {
     if (!isOverlayAvailable()) {
       return false;
     }
@@ -409,7 +420,8 @@ function createOverlayRuntime(userOptions = {}) {
     }
 
     state.pendingWindowShow = false;
-    if (!applyLastBounds()) {
+    const shouldApplyBounds = showOptions.applyBounds !== false;
+    if (shouldApplyBounds && !applyLastBounds()) {
       applyFallbackBounds();
     }
     state.overlayWindow.showInactive();
@@ -496,6 +508,7 @@ function createOverlayRuntime(userOptions = {}) {
       return;
     }
 
+    const boundsChanged = !rectsEqual(state.lastBounds, bounds);
     state.lastBounds = bounds;
 
     if (!state.overlayReady) {
@@ -511,8 +524,10 @@ function createOverlayRuntime(userOptions = {}) {
       return;
     }
 
-    state.overlayWindow.setBounds(bounds, false);
-    showOverlay(reason, event);
+    if (boundsChanged) {
+      state.overlayWindow.setBounds(bounds, false);
+    }
+    showOverlay(reason, event, { applyBounds: false });
   }
 
   function forwardOverlayEvent(event) {
@@ -697,31 +712,31 @@ function createOverlayRuntime(userOptions = {}) {
     });
 
     ipcMain.handle('dxgi-color:list-displays', () => {
-      return dxgiColor.listDisplays();
+      return screenColor.listDisplays();
     });
 
     ipcMain.handle('dxgi-color:sample-client-point', (event, point) => {
       const screenPoint = resolveClientPointToScreen(event.sender, point);
       return {
         screenPoint,
-        color: dxgiColor.samplePoint(screenPoint),
+        color: screenColor.samplePoint(screenPoint),
       };
     });
 
     ipcMain.handle('dxgi-color:sample-point', (_event, point) => {
-      return dxgiColor.samplePoint(point);
+      return screenColor.samplePoint(point);
     });
 
     ipcMain.handle('dxgi-color:sample-client-average-color', (event, region) => {
       const screenRegion = resolveClientRegionToScreen(event.sender, region);
       return {
         screenRegion,
-        color: dxgiColor.sampleAverageColor(screenRegion),
+        color: screenColor.sampleAverageColor(screenRegion),
       };
     });
 
     ipcMain.handle('dxgi-color:sample-average-color', (_event, region) => {
-      return dxgiColor.sampleAverageColor(region);
+      return screenColor.sampleAverageColor(region);
     });
 
     ipcMain.handle('dxgi-color:capture-client-region-raw', (event, region = {}) => {
@@ -734,12 +749,12 @@ function createOverlayRuntime(userOptions = {}) {
           height: Math.max(1, normalizeInteger(region.height)),
         },
         screenRegion,
-        capture: dxgiColor.captureRegionRaw(screenRegion),
+        capture: screenColor.captureRegionRaw(screenRegion),
       };
     });
 
     ipcMain.handle('dxgi-color:capture-region-raw', (_event, region) => {
-      return dxgiColor.captureRegionRaw(region);
+      return screenColor.captureRegionRaw(region);
     });
 
     ipcMain.handle('window:set-content-size', (event, size = {}) => {
@@ -913,7 +928,7 @@ function createOverlayRuntime(userOptions = {}) {
 
     if (!state.trackingEnabled) {
       console.warn(
-        '[CH-OVERLAY] Tracking skipped: need Windows and built native module (npm run build:ch-overlay).',
+        '[CH-OVERLAY] Tracking skipped: need a supported tracking backend for this OS.',
       );
       return;
     }
@@ -966,7 +981,7 @@ function createOverlayRuntime(userOptions = {}) {
 
       const licenseResult = await resolveLicense(__dirname, options.license || {});
       const trackingReady = stratumOverlay.init(licenseResult.licenseKey || undefined);
-      const dxgiColorReady = dxgiColor.init();
+      const dxgiColorReady = screenColor.init();
       state.trackingEnabled = trackingReady;
       state.dxgiColorEnabled = dxgiColorReady;
 
@@ -976,9 +991,21 @@ function createOverlayRuntime(userOptions = {}) {
           console.log(`[CH-OVERLAY] license: ${licenseStatus}`);
         }
         const status = trackingReady ? '✅' : '❌';
-        console.log(`[CH-OVERLAY] ch-overlay-node: ${status}`);
+        const trackingBackend =
+          process.platform === 'darwin'
+            ? 'macOS Accessibility'
+            : process.platform === 'win32'
+              ? 'ch-overlay-node'
+              : `unsupported:${process.platform}`;
+        console.log(`[CH-OVERLAY] ${trackingBackend}: ${status}`);
         const dxgiStatus = dxgiColorReady ? '✅' : '❌';
-        console.log(`[DXGI-COLOR] dxgi-color-node: ${dxgiStatus}`);
+        const colorBackend =
+          process.platform === 'darwin'
+            ? 'ScreenCaptureKit'
+            : process.platform === 'win32'
+              ? 'dxgi-color-node'
+              : `unsupported:${process.platform}`;
+        console.log(`[SCREEN-COLOR] ${colorBackend}: ${dxgiStatus}`);
       }
 
       registerIpcHandlers();

@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,6 +60,24 @@ await build({
   external: ['electron'],
 });
 
+await build({
+  entryPoints: [path.join(projectRoot, 'main', 'macos-window-tracker.js')],
+  outfile: path.join(outDir, 'macos-window-tracker.js'),
+  bundle: false,
+  platform: 'node',
+  format: 'cjs',
+  target: 'node18',
+  minify: true,
+  legalComments: 'none',
+  sourcemap: false,
+  charset: 'ascii',
+});
+
+await cp(
+  path.join(projectRoot, 'main', 'macos-screen-color-helper.swift'),
+  path.join(outDir, 'macos-screen-color-helper.swift'),
+);
+
 const publishPackage = {
   name: packageName,
   version: rootPackage.version || '0.0.0',
@@ -70,7 +88,7 @@ const publishPackage = {
     '.': './index.cjs',
     './preload': './preload.cjs',
   },
-  os: ['win32'],
+  os: ['win32', 'darwin'],
   engines: {
     node: '>=18',
   },
@@ -80,6 +98,8 @@ const publishPackage = {
   files: [
     'index.cjs',
     'license.cjs',
+    'macos-screen-color-helper.swift',
+    'macos-window-tracker.js',
     'preload.cjs',
     'INTEGRITY.json',
     'INTEGRITY.pub.pem',
@@ -90,6 +110,7 @@ const publishPackage = {
     'electron',
     'overlay',
     'windows',
+    'macos',
     'main-process',
     'ch-overlay',
   ],
@@ -128,7 +149,8 @@ startOverlayRuntime({
 ## Notes
 
 - The package uses its own bundled \`preload.cjs\` internally.
-- Window tracking requires \`ch-overlay-node\` native binaries next to your app (build with \`yarn build:ch-overlay\` in the source repo).
+- Window tracking uses \`ch-overlay-node\` on Windows and the bundled macOS Accessibility adapter on macOS.
+- Screen color capture uses \`dxgi-color-node\` on Windows and the bundled ScreenCaptureKit helper source on macOS.
 `;
 
 await writeFile(path.join(outDir, 'package.json'), `${JSON.stringify(publishPackage, null, 2)}\n`, 'utf8');

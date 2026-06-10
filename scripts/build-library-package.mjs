@@ -41,8 +41,20 @@ const runtimeEntries = [
     outfile: path.join(outDir, 'main', 'ch-overlay-bridge.js'),
   },
   {
+    entry: path.join(projectRoot, 'main', 'macos-window-tracker.js'),
+    outfile: path.join(outDir, 'main', 'macos-window-tracker.js'),
+  },
+  {
+    entry: path.join(projectRoot, 'main', 'screen-color-bridge.js'),
+    outfile: path.join(outDir, 'main', 'screen-color-bridge.js'),
+  },
+  {
     entry: path.join(projectRoot, 'main', 'dxgi-color-bridge.js'),
     outfile: path.join(outDir, 'main', 'dxgi-color-bridge.js'),
+  },
+  {
+    entry: path.join(projectRoot, 'main', 'macos-screen-color-bridge.js'),
+    outfile: path.join(outDir, 'main', 'macos-screen-color-bridge.js'),
   },
   {
     entry: path.join(projectRoot, 'main', 'integrity.js'),
@@ -57,6 +69,13 @@ const runtimeEntries = [
 const nativeDirs = [
   ['ch-overlay-node', ['index.js', 'index.d.ts', 'package.json']],
   ['dxgi-color-node', ['index.js', 'index.d.ts', 'package.json']],
+];
+
+const runtimeAssets = [
+  {
+    source: path.join(projectRoot, 'main', 'macos-screen-color-helper.swift'),
+    destination: path.join(outDir, 'main', 'macos-screen-color-helper.swift'),
+  },
 ];
 
 await rm(outDir, { recursive: true, force: true });
@@ -76,6 +95,10 @@ for (const config of runtimeEntries) {
     format: 'cjs',
     target: 'node18',
   });
+}
+
+for (const asset of runtimeAssets) {
+  await cp(asset.source, asset.destination);
 }
 
 for (const [dirName, files] of nativeDirs) {
@@ -241,7 +264,7 @@ export default _default;
 const publishPackage = {
   name: publicPackageName,
   version,
-  description: 'Reusable Electron overlay runtime with bundled Windows native bridges.',
+  description: 'Reusable Electron overlay runtime with Windows and macOS window tracking.',
   license: 'UNLICENSED',
   type: 'commonjs',
   main: './index.cjs',
@@ -267,7 +290,7 @@ const publishPackage = {
     'LICENSE.pub.pem',
     'SHA256SUMS.txt',
   ],
-  os: ['win32'],
+  os: ['win32', 'darwin'],
   engines: {
     node: '>=18',
   },
@@ -281,6 +304,7 @@ const publishPackage = {
     'electron',
     'overlay',
     'windows',
+    'macos',
     'napi',
     'game-overlay',
   ],
